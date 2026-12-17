@@ -175,6 +175,10 @@ static std::pair<std::string, std::string> build_beginner_explanations(
 
 } // namespace ds
 
+#ifdef DS_STATIC_RZ_GHIDRA
+extern RzCorePlugin rz_core_plugin_ghidra;
+#endif
+
 extern "C" {
 
 ds_session_t* ds_session_open(const char* binary_path, const char* sleigh_home_dir, char** out_error) {
@@ -193,6 +197,9 @@ ds_session_t* ds_session_open(const char* binary_path, const char* sleigh_home_d
         return nullptr;
     }
     rz_core_loadlibs(core, RZ_CORE_LOADLIBS_ALL);
+#ifdef DS_STATIC_RZ_GHIDRA
+    rz_core_plugin_add(core, &rz_core_plugin_ghidra);
+#endif
 
     // Configure non-interactive offline safe analysis settings
     rz_config_set_b(core->config, "scr.interactive", false);

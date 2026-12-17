@@ -27,6 +27,15 @@ jobs:
           xcodebuild -version
           brew install cmake ninja meson pkg-config bison flex xcodegen autoconf automake libtool
 
+      - name: Cache compiled iOS native dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/ios
+          key: ios-native-deps-v1-${{ hashFiles('scripts/download_deps.sh', 'scripts/build_ios_all.sh', 'cmake/ios.toolchain.cmake') }}
+          restore-keys: |
+            ios-native-deps-v1-
+
       - name: Download pinned upstream native dependencies
         run: |
           chmod +x scripts/*.sh

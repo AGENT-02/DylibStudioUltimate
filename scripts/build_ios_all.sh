@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Complete macOS -> iOS ARM64 (iphoneos) & Simulator ARM64 (iphonesimulator) native engine builder.
-# Compiles EVERY major engine into static libraries and merges into ios/Frameworks/DylibStudioCore.xcframework.
-# Engines built: Capstone, Keystone, LIEF, Rizin, rz-ghidra (Ghidra C++ + SLEIGH AArch64),
-# Z3, llama.cpp (Metal + Accelerate), OpenSSL, libsodium, libpng, libjpeg-turbo, zstd, lz4, xz, libarchive.
+# Compiles EVERY major engine into static libraries, isolates Capstone 5 + Keystone symbols via
+# Apple `ld -r -exported_symbol` so Rizin's bundled Capstone 6 never collides, statically embeds
+# rz-ghidra (Native Ghidra C++ Decompiler + SLEIGH), and merges into DylibStudioCore.xcframework.
 set -euo pipefail
 
 if [[ "$(uname -s)" != "Darwin" ]]; then
@@ -16,17 +16,7 @@ TOOLCHAIN="$ROOT/cmake/ios.toolchain.cmake"
 IOS_DEPLOYMENT_TARGET="${IOS_DEPLOYMENT_TARGET:-17.0}"
 JOBS="$(sysctl -n hw.ncpu)"
 OUT_XC="$ROOT/ios/Frameworks"
-SLEIGH_OUT="$ROOT/ios/Resources/sleigh"
-mkdir -p "$OUT_XC" "$SLEIGH_OUT"
-
-# Step 0: Build host sleighc once to compile AArch64 SLEIGH .sla processor specs for bundling in .app
-echo "=== [Host] Compiling SLEIGH AArch64 .sla specs ==="
-cmake -S "$ROOT/third_party/rz-ghidra/ghidra" -B "$ROOT/build/host_sleigh" -G Ninja \
-  -DCMAKE_BUILD_TYPE=Release
-cmake --build "$ROOT/build/host_sleigh" --target sleighc -j"$JOBS" || true
-find "$ROOT/third_party/rz-ghidra/ghidra" -name "AARCH64*.sla" -o -name "AARCH64*.ldefs" -o -name "AARCH64*.pspec" -o -name "AARCH64*.cspec" | while read -r f; do
-  cp "$f" "$SLEIGH_OUT/" || true
-done
+mkdir -p "$OUT_XC"
 
 build_cmake_ios() {
   local name="$1"
@@ -35,6 +25,10 @@ build_cmake_ios() {
   shift 3
   local bdir="$ROOT/build/ios/$platform/$name"
   local prefix="$ROOT/build/ios/$platform/prefix"
+  if [[ -f "$bdir/.ds_built_ok" ]]; then
+    echo "[cache-hit] $name ($platform)"
+    return 0
+  fi
   cmake -S "$src" -B "$bdir" -G Ninja \
     -DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN" \
     -DIOS_PLATFORM="$platform" \
@@ -46,6 +40,7 @@ build_cmake_ios() {
     "$@"
   cmake --build "$bdir" -j"$JOBS"
   cmake --install "$bdir"
+  touch "$bdir/.ds_built_ok"
 }
 
 write_meson_ios_crossfile() {
@@ -88,7 +83,9 @@ EOF
 
 for PLATFORM in OS64 SIMULATORARM64; do
   PREFIX="$ROOT/build/ios/$PLATFORM/prefix"
-  mkdir -p "$PREFIX/lib" "$PREFIX/include"
+  ISOLATED_PREFIX="$ROOT/build/ios/$PLATFORM/isolated_prefix"
+  mkdir -p "$PREFIX/lib" "$PREFIX/include" "$ISOLATED_PREFIX/lib" "$ISOLATED_PREFIX/include"
+
   SDK_NAME="iphoneos"
   MIN_FLAG="-miphoneos-version-min=${IOS_DEPLOYMENT_TARGET}"
   if [[ "$PLATFORM" == "SIMULATORARM64" ]]; then
@@ -97,12 +94,14 @@ for PLATFORM in OS64 SIMULATORARM64; do
   fi
   SYSROOT="$(xcrun --sdk "$SDK_NAME" --show-sdk-path)"
   CC_BIN="$(xcrun --sdk "$SDK_NAME" --find clang)"
+  CXX_BIN="$(xcrun --sdk "$SDK_NAME" --find clang++)"
+  LD_BIN="$(xcrun --sdk "$SDK_NAME" --find ld)"
 
   echo "============================================================"
-  echo "Building all native engines for iOS platform: $PLATFORM"
+  echo "Building ALL native engines for iOS platform: $PLATFORM"
   echo "============================================================"
 
-  # 1. Compression & Image libs
+  # 1. Compression & Image libraries
   build_cmake_ios zstd "$ROOT/third_party/zstd/build/cmake" "$PLATFORM" \
     -DZSTD_BUILD_PROGRAMS=OFF -DZSTD_BUILD_TESTS=OFF -DZSTD_BUILD_SHARED=OFF -DZSTD_BUILD_STATIC=ON
   build_cmake_ios lz4 "$ROOT/third_party/lz4/build/cmake" "$PLATFORM" \
@@ -116,14 +115,13 @@ for PLATFORM in OS64 SIMULATORARM64; do
 
   # 2. OpenSSL 3.x static for iOS
   if [[ ! -f "$PREFIX/lib/libcrypto.a" ]]; then
-    echo "=== Building OpenSSL ($PLATFORM) ==="
+    echo "=== Building OpenSSL 3.3.2 ($PLATFORM) ==="
     OSSL_DIR="$ROOT/build/ios/$PLATFORM/openssl"
     rm -rf "$OSSL_DIR" && cp -R "$ROOT/third_party/openssl" "$OSSL_DIR"
     (
       cd "$OSSL_DIR"
       export CROSS_TOP="$(xcrun --sdk "$SDK_NAME" --show-sdk-platform-path)/Developer"
       export CROSS_SDK="$(basename "$SYSROOT")"
-      export CC="$CC_BIN -arch arm64 $MIN_FLAG"
       if [[ "$PLATFORM" == "OS64" ]]; then
         ./Configure ios64-cross no-shared no-tests no-ui-console --prefix="$PREFIX"
       else
@@ -136,7 +134,7 @@ for PLATFORM in OS64 SIMULATORARM64; do
 
   # 3. libsodium static for iOS
   if [[ ! -f "$PREFIX/lib/libsodium.a" ]]; then
-    echo "=== Building libsodium ($PLATFORM) ==="
+    echo "=== Building libsodium 1.0.20 ($PLATFORM) ==="
     SOD_DIR="$ROOT/build/ios/$PLATFORM/libsodium"
     rm -rf "$SOD_DIR" && cp -R "$ROOT/third_party/libsodium" "$SOD_DIR"
     (
@@ -155,14 +153,27 @@ for PLATFORM in OS64 SIMULATORARM64; do
     -DENABLE_OPENSSL=OFF -DENABLE_ICONV=OFF -DENABLE_LIBXML2=OFF -DENABLE_EXPAT=OFF \
     -DENABLE_BZip2=OFF -DENABLE_LZO=OFF -DENABLE_ZSTD=ON -DENABLE_LZ4=ON -DENABLE_LZMA=ON
 
-  # 5. Primary RE & AI Engines (Capstone, Keystone, LIEF, Z3, llama.cpp Metal)
-  build_cmake_ios capstone "$ROOT/third_party/capstone" "$PLATFORM" \
-    -DCAPSTONE_ARCHITECTURE_DEFAULT=OFF -DCAPSTONE_ARM64_SUPPORT=ON \
-    -DCAPSTONE_BUILD_TESTS=OFF -DCAPSTONE_BUILD_CSTOOL=OFF -DCAPSTONE_BUILD_MACOS_THIN=OFF
+  # 5. Isolated Capstone 5.0.9 + Keystone 0.9.2 (installed to ISOLATED_PREFIX so raw archives don't collide with Rizin!)
+  if [[ ! -f "$ISOLATED_PREFIX/lib/libcapstone.a" ]]; then
+    cmake -S "$ROOT/third_party/capstone" -B "$ROOT/build/ios/$PLATFORM/capstone" -G Ninja \
+      -DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN" -DIOS_PLATFORM="$PLATFORM" -DIOS_DEPLOYMENT_TARGET="$IOS_DEPLOYMENT_TARGET" \
+      -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$ISOLATED_PREFIX" -DBUILD_SHARED_LIBS=OFF \
+      -DCAPSTONE_ARCHITECTURE_DEFAULT=OFF -DCAPSTONE_ARM64_SUPPORT=ON \
+      -DCAPSTONE_BUILD_TESTS=OFF -DCAPSTONE_BUILD_CSTOOL=OFF -DCAPSTONE_BUILD_MACOS_THIN=OFF
+    cmake --build "$ROOT/build/ios/$PLATFORM/capstone" -j"$JOBS"
+    cmake --install "$ROOT/build/ios/$PLATFORM/capstone"
+  fi
 
-  build_cmake_ios keystone "$ROOT/third_party/keystone" "$PLATFORM" \
-    -DBUILD_LIBS_ONLY=ON -DLLVM_TARGETS_TO_BUILD="AArch64" -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+  if [[ ! -f "$ISOLATED_PREFIX/lib/libkeystone.a" ]]; then
+    cmake -S "$ROOT/third_party/keystone" -B "$ROOT/build/ios/$PLATFORM/keystone" -G Ninja \
+      -DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN" -DIOS_PLATFORM="$PLATFORM" -DIOS_DEPLOYMENT_TARGET="$IOS_DEPLOYMENT_TARGET" \
+      -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$ISOLATED_PREFIX" -DBUILD_SHARED_LIBS=OFF \
+      -DBUILD_LIBS_ONLY=ON -DLLVM_TARGETS_TO_BUILD="AArch64" -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+    cmake --build "$ROOT/build/ios/$PLATFORM/keystone" -j"$JOBS"
+    cmake --install "$ROOT/build/ios/$PLATFORM/keystone"
+  fi
 
+  # 6. LIEF 1.0.0 (Mach-O only) & Z3 4.13.4
   build_cmake_ios LIEF "$ROOT/third_party/LIEF" "$PLATFORM" \
     -DLIEF_MACHO=ON -DLIEF_ELF=OFF -DLIEF_PE=OFF -DLIEF_DEX=OFF -DLIEF_VDEX=OFF \
     -DLIEF_OAT=OFF -DLIEF_ART=OFF -DLIEF_COFF=OFF -DLIEF_PYTHON_API=OFF \
@@ -172,63 +183,108 @@ for PLATFORM in OS64 SIMULATORARM64; do
     -DZ3_BUILD_LIBZ3_SHARED=OFF -DZ3_BUILD_EXECUTABLE=OFF -DZ3_BUILD_TEST_EXECUTABLES=OFF \
     -DZ3_ENABLE_EXAMPLE_TARGETS=OFF -DZ3_USE_LIB_GMP=OFF
 
-  # llama.cpp with Apple Metal GPU + Accelerate (zero JIT!)
-  LLAMA_METAL_FLAG="ON"
-  if [[ "$PLATFORM" == "SIMULATORARM64" ]]; then
-    LLAMA_METAL_FLAG="OFF"
+  # 7. llama.cpp (Metal GPU + Accelerate on OS64; Accelerate CPU on Simulator)
+  if [[ ! -f "$PREFIX/lib/libllama.a" ]]; then
+    LLAMA_METAL_FLAG="ON"
+    if [[ "$PLATFORM" == "SIMULATORARM64" ]]; then LLAMA_METAL_FLAG="OFF"; fi
+    cmake -S "$ROOT/third_party/llama.cpp" -B "$ROOT/build/ios/$PLATFORM/llama.cpp" -G Ninja \
+      -DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN" -DIOS_PLATFORM="$PLATFORM" \
+      -DIOS_DEPLOYMENT_TARGET="$IOS_DEPLOYMENT_TARGET" -DCMAKE_BUILD_TYPE=Release \
+      -DCMAKE_INSTALL_PREFIX="$PREFIX" -DBUILD_SHARED_LIBS=OFF \
+      -DLLAMA_BUILD_COMMON=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF \
+      -DLLAMA_BUILD_SERVER=OFF -DLLAMA_BUILD_TOOLS=OFF -DLLAMA_CURL=OFF \
+      -DGGML_METAL="$LLAMA_METAL_FLAG" -DGGML_METAL_EMBED_LIBRARY="$LLAMA_METAL_FLAG" \
+      -DGGML_ACCELERATE=ON -DGGML_OPENMP=OFF -DGGML_NATIVE=OFF
+    cmake --build "$ROOT/build/ios/$PLATFORM/llama.cpp" --target llama -j"$JOBS"
+    cp "$ROOT/build/ios/$PLATFORM/llama.cpp/src/libllama.a" "$PREFIX/lib/"
+    find "$ROOT/build/ios/$PLATFORM/llama.cpp/ggml" -name "libggml*.a" -exec cp {} "$PREFIX/lib/" \;
+    cp "$ROOT/third_party/llama.cpp/include/"*.h "$PREFIX/include/"
+    cp "$ROOT/third_party/llama.cpp/ggml/include/"*.h "$PREFIX/include/"
   fi
-  cmake -S "$ROOT/third_party/llama.cpp" -B "$ROOT/build/ios/$PLATFORM/llama.cpp" -G Ninja \
-    -DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN" -DIOS_PLATFORM="$PLATFORM" \
-    -DIOS_DEPLOYMENT_TARGET="$IOS_DEPLOYMENT_TARGET" -DCMAKE_BUILD_TYPE=Release \
-    -DCMAKE_INSTALL_PREFIX="$PREFIX" -DBUILD_SHARED_LIBS=OFF \
-    -DLLAMA_BUILD_COMMON=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF \
-    -DLLAMA_BUILD_SERVER=OFF -DLLAMA_BUILD_TOOLS=OFF -DLLAMA_CURL=OFF \
-    -DGGML_METAL="$LLAMA_METAL_FLAG" -DGGML_ACCELERATE=ON -DGGML_OPENMP=OFF -DGGML_NATIVE=OFF
-  cmake --build "$ROOT/build/ios/$PLATFORM/llama.cpp" --target llama -j"$JOBS"
-  cp "$ROOT/build/ios/$PLATFORM/llama.cpp/src/libllama.a" "$PREFIX/lib/"
-  find "$ROOT/build/ios/$PLATFORM/llama.cpp/ggml" -name "libggml*.a" -exec cp {} "$PREFIX/lib/" \;
-  cp "$ROOT/third_party/llama.cpp/include/"*.h "$PREFIX/include/"
-  cp "$ROOT/third_party/llama.cpp/ggml/include/"*.h "$PREFIX/include/"
 
-  # 6. Rizin v0.9.1 (static, debugger disabled for non-jailbroken iOS)
-  CROSS_FILE="$ROOT/build/ios/$PLATFORM/meson_ios.ini"
-  write_meson_ios_crossfile "$PLATFORM" "$CROSS_FILE"
-  meson setup "$ROOT/build/ios/$PLATFORM/rizin" "$ROOT/third_party/rizin" \
-    --cross-file "$CROSS_FILE" \
-    --prefix="$PREFIX" --libdir=lib --buildtype=release \
-    --default-library=static \
-    -Denable_tests=false -Denable_rz_test=false -Ddebugger=false \
-    -Duse_sys_capstone=disabled -Duse_sys_openssl=disabled -Duse_sys_lz4=disabled -Duse_sys_zlib=enabled \
-    --wipe || true
-  ninja -C "$ROOT/build/ios/$PLATFORM/rizin" -j"$JOBS"
-  ninja -C "$ROOT/build/ios/$PLATFORM/rizin" install
+  # 8. Rizin v0.9.1 (static, debugger disabled for non-jailbroken iOS)
+  if [[ ! -f "$PREFIX/lib/librz_core.a" ]]; then
+    CROSS_FILE="$ROOT/build/ios/$PLATFORM/meson_ios.ini"
+    write_meson_ios_crossfile "$PLATFORM" "$CROSS_FILE"
+    rm -rf "$ROOT/build/ios/$PLATFORM/rizin"
+    meson setup "$ROOT/build/ios/$PLATFORM/rizin" "$ROOT/third_party/rizin" \
+      --cross-file "$CROSS_FILE" \
+      --prefix="$PREFIX" --libdir=lib --buildtype=release \
+      --default-library=static \
+      -Denable_tests=false -Denable_rz_test=false -Ddebugger=false \
+      -Duse_sys_capstone=disabled -Duse_sys_openssl=disabled -Duse_sys_lz4=disabled -Duse_sys_zlib=enabled \
+      -Dsubprojects_check=false
+    ninja -C "$ROOT/build/ios/$PLATFORM/rizin" -j"$JOBS"
+    ninja -C "$ROOT/build/ios/$PLATFORM/rizin" install
+  fi
 
-  # 7. rz-ghidra v0.9.0 (Native Ghidra C++ Decompiler static library for iOS)
-  build_cmake_ios rz-ghidra "$ROOT/third_party/rz-ghidra" "$PLATFORM" \
-    -DRizin_DIR="$PREFIX/lib/cmake/Rizin" \
-    -DBUILD_CUTTER_PLUGIN=OFF -DBUILD_SLASPECS=OFF -DUSE_SYSTEM_PUGIXML=OFF || true
+  # 9. rz-ghidra v0.9.0 (Native Ghidra C++ Decompiler + pugixml built STATICALLY with -DCORELIB)
+  if [[ ! -f "$PREFIX/lib/libghidra_decompiler.a" ]]; then
+    echo "=== Building rz-ghidra static Native Ghidra C++ Decompiler ($PLATFORM) ==="
+    cmake -S "$ROOT/third_party/rz-ghidra" -B "$ROOT/build/ios/$PLATFORM/rz-ghidra" -G Ninja \
+      -DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN" -DIOS_PLATFORM="$PLATFORM" -DIOS_DEPLOYMENT_TARGET="$IOS_DEPLOYMENT_TARGET" \
+      -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$PREFIX" -DCMAKE_PREFIX_PATH="$PREFIX" \
+      -DRizin_DIR="$PREFIX/lib/cmake/Rizin" -DBUILD_SHARED_LIBS=OFF \
+      -DBUILD_CUTTER_PLUGIN=OFF -DBUILD_SLASPECS=OFF -DBUILD_SLEIGH_PLUGIN=OFF -DUSE_SYSTEM_PUGIXML=OFF \
+      -DCMAKE_CXX_FLAGS="-DCORELIB"
+    cmake --build "$ROOT/build/ios/$PLATFORM/rz-ghidra" --target ghidra_decompiler pugixml -j"$JOBS"
+    find "$ROOT/build/ios/$PLATFORM/rz-ghidra" -name "libghidra_decompiler.a" -exec cp {} "$PREFIX/lib/" \;
+    find "$ROOT/build/ios/$PLATFORM/rz-ghidra" -name "libpugixml.a" -exec cp {} "$PREFIX/lib/" \;
+  fi
 
-  # 8. Compile DylibStudioCore C++ sources into static library for this iOS slice
-  echo "=== Building DylibStudioCore ($PLATFORM) ==="
+  # Compile rz-ghidra core plugin C++ sources statically with -DCORELIB
+  RZG_OBJ_DIR="$ROOT/build/ios/$PLATFORM/rz_ghidra_objs"
+  mkdir -p "$RZG_OBJ_DIR"
+  for f in core_ghidra RizinArchitecture RizinLoadImage RizinScope RizinTypeFactory \
+           RizinCommentDatabase CodeXMLParse ArchMap RizinPrintC RzCoreMutex PcodeFixupPreprocessor; do
+    "$CXX_BIN" -std=c++20 -O2 -fPIC -DCORELIB -arch arm64 -isysroot "$SYSROOT" "$MIN_FLAG" \
+      -I"$ROOT/third_party/rz-ghidra/src" \
+      -I"$ROOT/third_party/rz-ghidra/ghidra/ghidra/Ghidra/Features/Decompiler/src/decompile/cpp" \
+      -I"$ROOT/third_party/rz-ghidra/third-party/pugixml/src" \
+      -I"$ROOT/build/ios/$PLATFORM/rz-ghidra/ghidra" \
+      -I"$PREFIX/include" -I"$PREFIX/include/librz" -I"$PREFIX/include/librz/sdb" \
+      -c "$ROOT/third_party/rz-ghidra/src/${f}.cpp" -o "$RZG_OBJ_DIR/${f}.o"
+  done
+
+  # 10. Compile DylibStudioCore C++ sources & isolate Capstone 5 + Keystone via Apple `ld -r`
+  echo "=== Building & Linking DylibStudioCore ($PLATFORM) ==="
   CORE_OBJ_DIR="$ROOT/build/ios/$PLATFORM/core_objs"
   mkdir -p "$CORE_OBJ_DIR"
-  CXX_BIN="$(xcrun --sdk "$SDK_NAME" --find clang++)"
-  for src in macho_engine disasm_engine objc_swift_recovery string_hex_engine crypto_encoding_engine \
+
+  # Compile disasm_engine.cpp against ISOLATED_PREFIX (Capstone 5.0.9 + Keystone 0.9.2)
+  "$CXX_BIN" -std=c++17 -O2 -fPIC -fvisibility=hidden -arch arm64 -isysroot "$SYSROOT" "$MIN_FLAG" \
+    -I"$ROOT/native/include" -I"$ROOT/native/src" \
+    -I"$ISOLATED_PREFIX/include" -I"$PREFIX/include" \
+    -c "$ROOT/native/src/disasm_engine.cpp" -o "$CORE_OBJ_DIR/disasm_engine_raw.o"
+
+  # Pre-link disasm_engine + libcapstone.a + libkeystone.a exporting ONLY the 2 C ABI symbols!
+  # This permanently eliminates all _cs_* / _ks_* symbol collisions with Rizin's bundled Capstone 6.
+  "$LD_BIN" -r -arch arm64 \
+    -exported_symbol _ds_disassemble_range_json \
+    -exported_symbol _ds_assemble_arm64_json \
+    "$CORE_OBJ_DIR/disasm_engine_raw.o" \
+    "$ISOLATED_PREFIX/lib/libcapstone.a" \
+    "$ISOLATED_PREFIX/lib/libkeystone.a" \
+    -o "$CORE_OBJ_DIR/disasm_isolated.o"
+  rm -f "$CORE_OBJ_DIR/disasm_engine_raw.o"
+
+  for src in macho_engine objc_swift_recovery string_hex_engine crypto_encoding_engine \
              diff_crash_source_engine hybrid_decompiler workspace_ai_engine z3_symbolic_engine \
              resource_visual_engine multimodal_ai_engine; do
-    "$CXX_BIN" -std=c++17 -O2 -fPIC -arch arm64 -isysroot "$SYSROOT" "$MIN_FLAG" \
+    "$CXX_BIN" -std=c++17 -O2 -fPIC -DDS_STATIC_RZ_GHIDRA -arch arm64 -isysroot "$SYSROOT" "$MIN_FLAG" \
       -I"$ROOT/native/include" -I"$ROOT/native/src" \
       -I"$PREFIX/include" -I"$PREFIX/include/librz" -I"$PREFIX/include/librz/sdb" \
       -c "$ROOT/native/src/${src}.cpp" -o "$CORE_OBJ_DIR/${src}.o"
   done
 
-  # Merge all static archives for this iOS slice into one clean libDylibStudioCore.a via Apple libtool
-  ALL_ARCHIVES=("$CORE_OBJ_DIR/"*.o)
+  # Merge all static objects + archives into one clean libDylibStudioCore_merged.a
+  ALL_ITEMS=("$CORE_OBJ_DIR/"*.o "$RZG_OBJ_DIR/"*.o)
   while IFS= read -r -d '' lib; do
-    ALL_ARCHIVES+=("$lib")
-  done < <(find "$PREFIX/lib" -maxdepth 1 -name "*.a" -print0)
+    ALL_ITEMS+=("$lib")
+  done < <(find "$PREFIX/lib" -maxdepth 1 -name "*.a" ! -name "libDylibStudioCore_merged.a" -print0)
 
-  libtool -static -o "$PREFIX/lib/libDylibStudioCore_merged.a" "${ALL_ARCHIVES[@]}"
+  rm -f "$PREFIX/lib/libDylibStudioCore_merged.a"
+  libtool -static -o "$PREFIX/lib/libDylibStudioCore_merged.a" "${ALL_ITEMS[@]}"
   ls -lh "$PREFIX/lib/libDylibStudioCore_merged.a"
 done
 
