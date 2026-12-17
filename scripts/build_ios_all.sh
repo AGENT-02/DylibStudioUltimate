@@ -273,12 +273,42 @@ for PLATFORM in OS64 "$SIM_PLATFORM"; do
   if [[ ! -f "$PREFIX/lib/libghidra_libdecomp.a" ]]; then
     echo "=== Building rz-ghidra static Native Ghidra C++ Decompiler ($PLATFORM) ==="
     rm -rf "$ROOT/build/ios/$PLATFORM/rz-ghidra"
-    cmake -S "$ROOT/third_party/rz-ghidra" -B "$ROOT/build/ios/$PLATFORM/rz-ghidra" -G Ninja \
+    # Rizin's static-only Meson build installs .pc files, not CMake packages.
+    # Supply rz-ghidra's expected Core target from this architecture's static prefix.
+    RIZIN_BRIDGE_DIR="$ROOT/build/ios/$PLATFORM/rizin-static-cmake"
+    test -f "$PREFIX/lib/librz_core.a"
+    test -f "$PREFIX/lib/pkgconfig/rz_core.pc"
+    test -d "$PREFIX/include/librz"
+    mkdir -p "$RIZIN_BRIDGE_DIR"
+    cat > "$RIZIN_BRIDGE_DIR/RizinConfig.cmake" <<'RIZIN_CMAKE'
+if(NOT TARGET Rizin::Core)
+  find_package(PkgConfig REQUIRED)
+  pkg_check_modules(RZ_STATIC REQUIRED NO_CMAKE_PATH NO_CMAKE_ENVIRONMENT_PATH rz_core)
+  pkg_get_variable(_rz_prefix rz_core prefix)
+  pkg_get_variable(Rizin_PLUGINDIR rz_core plugindir)
+  if(NOT "${_rz_prefix}" STREQUAL "$ENV{RIZIN_TARGET_PREFIX}")
+    message(FATAL_ERROR "Rizin pkg-config metadata does not refer to the current iOS slice")
+  endif()
+  add_library(Rizin::Core STATIC IMPORTED)
+  set_target_properties(Rizin::Core PROPERTIES
+    IMPORTED_LOCATION "${_rz_prefix}/lib/librz_core.a"
+    INTERFACE_INCLUDE_DIRECTORIES "${RZ_STATIC_STATIC_INCLUDE_DIRS}"
+    INTERFACE_COMPILE_OPTIONS "${RZ_STATIC_STATIC_CFLAGS_OTHER}"
+    INTERFACE_LINK_DIRECTORIES "${RZ_STATIC_STATIC_LIBRARY_DIRS}"
+    INTERFACE_LINK_OPTIONS "${RZ_STATIC_STATIC_LDFLAGS_OTHER}")
+  set(_rz_deps ${RZ_STATIC_STATIC_LIBRARIES})
+  list(REMOVE_ITEM _rz_deps rz_core)
+  set_property(TARGET Rizin::Core PROPERTY INTERFACE_LINK_LIBRARIES "${_rz_deps}")
+endif()
+set(Rizin_Core_FOUND TRUE)
+RIZIN_CMAKE
+    env RIZIN_TARGET_PREFIX="$PREFIX" PKG_CONFIG_PATH= PKG_CONFIG_LIBDIR="$PREFIX/lib/pkgconfig" PKG_CONFIG_SYSROOT_DIR= \
+      cmake -S "$ROOT/third_party/rz-ghidra" -B "$ROOT/build/ios/$PLATFORM/rz-ghidra" -G Ninja \
       -DCMAKE_MAKE_PROGRAM="$NINJA_BIN" -DCMAKE_IGNORE_PREFIX_PATH="/usr/local;/opt/homebrew" \
       -DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN" -DIOS_PLATFORM="$PLATFORM" -DIOS_DEPLOYMENT_TARGET="$IOS_DEPLOYMENT_TARGET" \
       -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$PREFIX" -DCMAKE_PREFIX_PATH="$PREFIX" \
       -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
-      -DRizin_DIR="$PREFIX/lib/cmake/Rizin" -DBUILD_SHARED_LIBS=OFF \
+      -DRizin_DIR="$RIZIN_BRIDGE_DIR" -DBUILD_SHARED_LIBS=OFF \
       -DBUILD_CUTTER_PLUGIN=OFF -DBUILD_SLASPECS=OFF -DBUILD_SLEIGH_PLUGIN=OFF -DUSE_SYSTEM_PUGIXML=OFF \
       -DCMAKE_CXX_FLAGS="-DCORELIB"
     cmake --build "$ROOT/build/ios/$PLATFORM/rz-ghidra" --target ghidra_libdecomp pugixml -j"$JOBS"
