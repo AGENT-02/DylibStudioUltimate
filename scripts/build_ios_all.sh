@@ -210,6 +210,9 @@ for PLATFORM in OS64 "$SIM_PLATFORM"; do
 
   if [[ ! -f "$ISOLATED_PREFIX/lib/libkeystone.a" ]]; then
     rm -rf "$ROOT/build/ios/$PLATFORM/keystone"
+    # CMake 4.x removed OLD behavior for CMP0051; upstream LLVM uses NEW.
+    sed -i.bak 's/cmake_policy(SET CMP0051 OLD)/cmake_policy(SET CMP0051 NEW)/' \
+      "$ROOT/third_party/keystone/CMakeLists.txt" "$ROOT/third_party/keystone/llvm/CMakeLists.txt"
     cmake -S "$ROOT/third_party/keystone" -B "$ROOT/build/ios/$PLATFORM/keystone" -G Ninja \
       -DCMAKE_MAKE_PROGRAM="$NINJA_BIN" -DCMAKE_IGNORE_PREFIX_PATH="/usr/local;/opt/homebrew" \
       -DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN" -DIOS_PLATFORM="$PLATFORM" -DIOS_DEPLOYMENT_TARGET="$IOS_DEPLOYMENT_TARGET" \
