@@ -187,9 +187,10 @@ for PLATFORM in OS64 "$SIM_PLATFORM"; do
     )
   fi
 
-  # 4. libarchive static (libraries only, no CLI executables)
+  # 4. libarchive static (libraries only, no CLI executables, no POSIX ACL/xattr probes)
   build_cmake_ios libarchive "$ROOT/third_party/libarchive" "$PLATFORM" \
     -DENABLE_TEST=OFF -DENABLE_TAR=OFF -DENABLE_CPIO=OFF -DENABLE_CAT=OFF -DENABLE_UNZIP=OFF \
+    -DENABLE_ACL=OFF -DENABLE_XATTR=OFF -DENABLE_LIBB2=OFF -DENABLE_MBEDTLS=OFF -DENABLE_NETTLE=OFF -DENABLE_CNG=OFF \
     -DENABLE_OPENSSL=OFF -DENABLE_ICONV=OFF -DENABLE_LIBXML2=OFF -DENABLE_EXPAT=OFF \
     -DENABLE_BZip2=OFF -DENABLE_LZO=OFF -DENABLE_ZSTD=ON -DENABLE_LZ4=ON -DENABLE_LZMA=ON -DENABLE_ZLIB=ON
 
