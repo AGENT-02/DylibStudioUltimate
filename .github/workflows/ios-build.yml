@@ -14,7 +14,7 @@ concurrency:
 jobs:
   build-ios-and-ipa:
     name: Build Native iOS XCFramework, Simulator Tests & Unsigned IPA
-    runs-on: macos-26
+    runs-on: macos-15-intel
     timeout-minutes: 120
 
     steps:

@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Complete macOS -> iOS ARM64 (iphoneos) & Simulator ARM64 (iphonesimulator) native engine builder.
+# Complete macOS -> iOS ARM64 (iphoneos) & iOS Simulator native engine builder.
+# Auto-detects host macOS architecture for the Simulator slice (SIMULATORARM64 on Apple Silicon,
+# SIMULATOR64 on Intel macOS) while ALWAYS building OS64 (ARM64) for real iPhone IPA archives.
 # Compiles EVERY major engine into static libraries, isolates Capstone 5 + Keystone symbols via
 # Apple `ld -r -exported_symbol` so Rizin's bundled Capstone 6 never collides, statically embeds
 # rz-ghidra (Native Ghidra C++ Decompiler + SLEIGH), and merges into DylibStudioCore.xcframework.
@@ -17,6 +19,12 @@ IOS_DEPLOYMENT_TARGET="${IOS_DEPLOYMENT_TARGET:-17.0}"
 JOBS="$(sysctl -n hw.ncpu)"
 OUT_XC="$ROOT/ios/Frameworks"
 mkdir -p "$OUT_XC"
+
+SIM_PLATFORM="SIMULATORARM64"
+if [[ "$(uname -m)" == "x86_64" ]]; then
+  SIM_PLATFORM="SIMULATOR64"
+fi
+echo "Host macOS arch: $(uname -m) -> Building OS64 (iPhone ARM64) + $SIM_PLATFORM (iOS Simulator)"
 
 build_cmake_ios() {
   local name="$1"
@@ -48,9 +56,18 @@ write_meson_ios_crossfile() {
   local platform="$1"
   local out_file="$2"
   local sdk="iphoneos"
+  local arch="arm64"
+  local cpu_family="aarch64"
   local min_flag="-miphoneos-version-min=${IOS_DEPLOYMENT_TARGET}"
   if [[ "$platform" == "SIMULATORARM64" ]]; then
     sdk="iphonesimulator"
+    arch="arm64"
+    cpu_family="aarch64"
+    min_flag="-mios-simulator-version-min=${IOS_DEPLOYMENT_TARGET}"
+  elif [[ "$platform" == "SIMULATOR64" ]]; then
+    sdk="iphonesimulator"
+    arch="x86_64"
+    cpu_family="x86_64"
     min_flag="-mios-simulator-version-min=${IOS_DEPLOYMENT_TARGET}"
   fi
   local sysroot cc cxx ar strip
@@ -68,29 +85,38 @@ strip = '$strip'
 pkgconfig = 'pkg-config'
 
 [built-in options]
-c_args = ['-arch', 'arm64', '-isysroot', '$sysroot', '$min_flag', '-fPIC']
-cpp_args = ['-arch', 'arm64', '-isysroot', '$sysroot', '$min_flag', '-fPIC']
-c_link_args = ['-arch', 'arm64', '-isysroot', '$sysroot', '$min_flag']
-cpp_link_args = ['-arch', 'arm64', '-isysroot', '$sysroot', '$min_flag']
+c_args = ['-arch', '$arch', '-isysroot', '$sysroot', '$min_flag', '-fPIC']
+cpp_args = ['-arch', '$arch', '-isysroot', '$sysroot', '$min_flag', '-fPIC']
+c_link_args = ['-arch', '$arch', '-isysroot', '$sysroot', '$min_flag']
+cpp_link_args = ['-arch', '$arch', '-isysroot', '$sysroot', '$min_flag']
 
 [host_machine]
 system = 'darwin'
 subsystem = 'ios'
-cpu_family = 'aarch64'
-cpu = 'arm64'
+cpu_family = '$cpu_family'
+cpu = '$arch'
 endian = 'little'
 EOF
 }
 
-for PLATFORM in OS64 SIMULATORARM64; do
+for PLATFORM in OS64 "$SIM_PLATFORM"; do
   PREFIX="$ROOT/build/ios/$PLATFORM/prefix"
   ISOLATED_PREFIX="$ROOT/build/ios/$PLATFORM/isolated_prefix"
   mkdir -p "$PREFIX/lib" "$PREFIX/include" "$ISOLATED_PREFIX/lib" "$ISOLATED_PREFIX/include"
 
   SDK_NAME="iphoneos"
+  ARCH_NAME="arm64"
+  HOST_TRIPLET="aarch64-apple-darwin"
   MIN_FLAG="-miphoneos-version-min=${IOS_DEPLOYMENT_TARGET}"
   if [[ "$PLATFORM" == "SIMULATORARM64" ]]; then
     SDK_NAME="iphonesimulator"
+    ARCH_NAME="arm64"
+    HOST_TRIPLET="aarch64-apple-darwin"
+    MIN_FLAG="-mios-simulator-version-min=${IOS_DEPLOYMENT_TARGET}"
+  elif [[ "$PLATFORM" == "SIMULATOR64" ]]; then
+    SDK_NAME="iphonesimulator"
+    ARCH_NAME="x86_64"
+    HOST_TRIPLET="x86_64-apple-darwin"
     MIN_FLAG="-mios-simulator-version-min=${IOS_DEPLOYMENT_TARGET}"
   fi
   SYSROOT="$(xcrun --sdk "$SDK_NAME" --show-sdk-path)"
@@ -99,7 +125,7 @@ for PLATFORM in OS64 SIMULATORARM64; do
   LD_BIN="$(xcrun --sdk "$SDK_NAME" --find ld)"
 
   echo "============================================================"
-  echo "Building ALL native engines for iOS platform: $PLATFORM"
+  echo "Building ALL native engines for iOS platform: $PLATFORM ($ARCH_NAME)"
   echo "============================================================"
 
   # 1. Compression & Image libraries
@@ -126,7 +152,8 @@ for PLATFORM in OS64 SIMULATORARM64; do
       if [[ "$PLATFORM" == "OS64" ]]; then
         ./Configure ios64-cross no-shared no-tests no-ui-console --prefix="$PREFIX"
       else
-        ./Configure iossimulator-xcrun no-shared no-tests no-ui-console --prefix="$PREFIX"
+        ./Configure iossimulator-xcrun no-shared no-tests no-ui-console --prefix="$PREFIX" \
+          CC="$CC_BIN -arch $ARCH_NAME -isysroot $SYSROOT $MIN_FLAG"
       fi
       make -j"$JOBS" build_libs
       make install_dev
@@ -141,9 +168,9 @@ for PLATFORM in OS64 SIMULATORARM64; do
     (
       cd "$SOD_DIR"
       ./autogen.sh -s || true
-      CC="$CC_BIN" CFLAGS="-arch arm64 -isysroot $SYSROOT $MIN_FLAG -O2" \
-        LDFLAGS="-arch arm64 -isysroot $SYSROOT $MIN_FLAG" \
-        ./configure --host=aarch64-apple-darwin --prefix="$PREFIX" --disable-shared --enable-static
+      CC="$CC_BIN" CFLAGS="-arch $ARCH_NAME -isysroot $SYSROOT $MIN_FLAG -O2" \
+        LDFLAGS="-arch $ARCH_NAME -isysroot $SYSROOT $MIN_FLAG" \
+        ./configure --host="$HOST_TRIPLET" --prefix="$PREFIX" --disable-shared --enable-static
       make -j"$JOBS" install
     )
   fi
@@ -154,7 +181,7 @@ for PLATFORM in OS64 SIMULATORARM64; do
     -DENABLE_OPENSSL=OFF -DENABLE_ICONV=OFF -DENABLE_LIBXML2=OFF -DENABLE_EXPAT=OFF \
     -DENABLE_BZip2=OFF -DENABLE_LZO=OFF -DENABLE_ZSTD=ON -DENABLE_LZ4=ON -DENABLE_LZMA=ON -DENABLE_ZLIB=ON
 
-  # 5. Isolated Capstone 5.0.9 + Keystone 0.9.2 (installed to ISOLATED_PREFIX so raw archives don't collide with Rizin!)
+  # 5. Isolated Capstone 5.0.9 + Keystone 0.9.2
   if [[ ! -f "$ISOLATED_PREFIX/lib/libcapstone.a" ]]; then
     cmake -S "$ROOT/third_party/capstone" -B "$ROOT/build/ios/$PLATFORM/capstone" -G Ninja \
       -DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN" -DIOS_PLATFORM="$PLATFORM" -DIOS_DEPLOYMENT_TARGET="$IOS_DEPLOYMENT_TARGET" \
@@ -187,7 +214,7 @@ for PLATFORM in OS64 SIMULATORARM64; do
   # 7. llama.cpp (Metal GPU + Accelerate on OS64; Accelerate CPU on Simulator)
   if [[ ! -f "$PREFIX/lib/libllama.a" ]]; then
     LLAMA_METAL_FLAG="ON"
-    if [[ "$PLATFORM" == "SIMULATORARM64" ]]; then LLAMA_METAL_FLAG="OFF"; fi
+    if [[ "$PLATFORM" != "OS64" ]]; then LLAMA_METAL_FLAG="OFF"; fi
     cmake -S "$ROOT/third_party/llama.cpp" -B "$ROOT/build/ios/$PLATFORM/llama.cpp" -G Ninja \
       -DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN" -DIOS_PLATFORM="$PLATFORM" \
       -DIOS_DEPLOYMENT_TARGET="$IOS_DEPLOYMENT_TARGET" -DCMAKE_BUILD_TYPE=Release \
@@ -239,7 +266,7 @@ for PLATFORM in OS64 SIMULATORARM64; do
   mkdir -p "$RZG_OBJ_DIR"
   for f in core_ghidra RizinArchitecture RizinLoadImage RizinScope RizinTypeFactory \
            RizinCommentDatabase CodeXMLParse ArchMap RizinPrintC RzCoreMutex PcodeFixupPreprocessor; do
-    "$CXX_BIN" -std=c++20 -O2 -fPIC -DCORELIB -arch arm64 -isysroot "$SYSROOT" "$MIN_FLAG" \
+    "$CXX_BIN" -std=c++20 -O2 -fPIC -DCORELIB -arch "$ARCH_NAME" -isysroot "$SYSROOT" "$MIN_FLAG" \
       -I"$ROOT/third_party/rz-ghidra/src" \
       -I"$ROOT/third_party/rz-ghidra/ghidra/ghidra/Ghidra/Features/Decompiler/src/decompile/cpp" \
       -I"$ROOT/third_party/rz-ghidra/third-party/pugixml/src" \
@@ -253,15 +280,12 @@ for PLATFORM in OS64 SIMULATORARM64; do
   CORE_OBJ_DIR="$ROOT/build/ios/$PLATFORM/core_objs"
   mkdir -p "$CORE_OBJ_DIR"
 
-  # Compile disasm_engine.cpp against ISOLATED_PREFIX (Capstone 5.0.9 + Keystone 0.9.2)
-  "$CXX_BIN" -std=c++17 -O2 -fPIC -fvisibility=hidden -arch arm64 -isysroot "$SYSROOT" "$MIN_FLAG" \
+  "$CXX_BIN" -std=c++17 -O2 -fPIC -fvisibility=hidden -arch "$ARCH_NAME" -isysroot "$SYSROOT" "$MIN_FLAG" \
     -I"$ROOT/native/include" -I"$ROOT/native/src" \
     -I"$ISOLATED_PREFIX/include" -I"$PREFIX/include" \
     -c "$ROOT/native/src/disasm_engine.cpp" -o "$CORE_OBJ_DIR/disasm_engine_raw.o"
 
-  # Pre-link disasm_engine + libcapstone.a + libkeystone.a exporting ONLY the 2 C ABI symbols!
-  # This permanently eliminates all _cs_* / _ks_* symbol collisions with Rizin's bundled Capstone 6.
-  "$LD_BIN" -r -arch arm64 \
+  "$LD_BIN" -r -arch "$ARCH_NAME" \
     -exported_symbol _ds_disassemble_range_json \
     -exported_symbol _ds_assemble_arm64_json \
     "$CORE_OBJ_DIR/disasm_engine_raw.o" \
@@ -273,13 +297,12 @@ for PLATFORM in OS64 SIMULATORARM64; do
   for src in macho_engine objc_swift_recovery string_hex_engine crypto_encoding_engine \
              diff_crash_source_engine hybrid_decompiler workspace_ai_engine z3_symbolic_engine \
              resource_visual_engine multimodal_ai_engine; do
-    "$CXX_BIN" -std=c++17 -O2 -fPIC -DDS_STATIC_RZ_GHIDRA -arch arm64 -isysroot "$SYSROOT" "$MIN_FLAG" \
+    "$CXX_BIN" -std=c++17 -O2 -fPIC -DDS_STATIC_RZ_GHIDRA -arch "$ARCH_NAME" -isysroot "$SYSROOT" "$MIN_FLAG" \
       -I"$ROOT/native/include" -I"$ROOT/native/src" \
       -I"$PREFIX/include" -I"$PREFIX/include/librz" -I"$PREFIX/include/librz/sdb" \
       -c "$ROOT/native/src/${src}.cpp" -o "$CORE_OBJ_DIR/${src}.o"
   done
 
-  # Merge all static objects + archives into one clean libDylibStudioCore_merged.a
   ALL_ITEMS=("$CORE_OBJ_DIR/"*.o "$RZG_OBJ_DIR/"*.o)
   while IFS= read -r -d '' lib; do
     ALL_ITEMS+=("$lib")
@@ -295,7 +318,7 @@ rm -rf "$OUT_XC/DylibStudioCore.xcframework"
 xcodebuild -create-xcframework \
   -library "$ROOT/build/ios/OS64/prefix/lib/libDylibStudioCore_merged.a" \
   -headers "$ROOT/native/include" \
-  -library "$ROOT/build/ios/SIMULATORARM64/prefix/lib/libDylibStudioCore_merged.a" \
+  -library "$ROOT/build/ios/$SIM_PLATFORM/prefix/lib/libDylibStudioCore_merged.a" \
   -headers "$ROOT/native/include" \
   -output "$OUT_XC/DylibStudioCore.xcframework"
 
