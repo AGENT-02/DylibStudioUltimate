@@ -146,8 +146,14 @@ for PLATFORM in OS64 "$SIM_PLATFORM"; do
     -DZSTD_BUILD_PROGRAMS=OFF -DZSTD_BUILD_TESTS=OFF -DZSTD_BUILD_SHARED=OFF -DZSTD_BUILD_STATIC=ON
   build_cmake_ios lz4 "$ROOT/third_party/lz4/build/cmake" "$PLATFORM" \
     -DLZ4_BUILD_CLI=OFF -DLZ4_BUILD_LEGACY_LZ4C=OFF
+  XZ_ARM64_CRC_FLAG="-DALLOW_ARM64_CRC32=ON"
+  if [[ "$PLATFORM" == "SIMULATOR64" ]]; then
+    # XZ's feature probe can detect the host's ARM CRC support instead of the x86_64 target.
+    XZ_ARM64_CRC_FLAG="-DALLOW_ARM64_CRC32=OFF"
+  fi
   build_cmake_ios xz "$ROOT/third_party/xz" "$PLATFORM" \
-    -DBUILD_TESTING=OFF -DXZ_TOOL_XZ=OFF -DXZ_TOOL_XZDEC=OFF -DXZ_TOOL_LZMADEC=OFF
+    -DBUILD_TESTING=OFF -DXZ_TOOL_XZ=OFF -DXZ_TOOL_XZDEC=OFF -DXZ_TOOL_LZMADEC=OFF \
+    "$XZ_ARM64_CRC_FLAG"
   build_cmake_ios libpng "$ROOT/third_party/libpng" "$PLATFORM" \
     -DPNG_SHARED=OFF -DPNG_STATIC=ON -DPNG_TESTS=OFF -DPNG_EXECUTABLES=OFF -DPNG_ARM_NEON=off
   build_cmake_ios libjpeg "$ROOT/third_party/libjpeg-turbo" "$PLATFORM" \
