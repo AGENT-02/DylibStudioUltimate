@@ -1,0 +1,346 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		A10000010000000000000001 /* DylibStudioBridge.mm in Sources */ = {isa = PBXBuildFile; fileRef = B10000010000000000000001 /* DylibStudioBridge.mm */; };
+		A10000020000000000000001 /* AppModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000020000000000000001 /* AppModels.swift */; };
+		A10000030000000000000001 /* WorkspaceStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000030000000000000001 /* WorkspaceStore.swift */; };
+		A10000040000000000000001 /* VisionScreenshotAnalyzer.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000040000000000000001 /* VisionScreenshotAnalyzer.swift */; };
+		A10000050000000000000001 /* KeychainAndAuthService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000050000000000000001 /* KeychainAndAuthService.swift */; };
+		A10000060000000000000001 /* DylibStudioApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000060000000000000001 /* DylibStudioApp.swift */; };
+		A10000070000000000000001 /* WorkspaceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000070000000000000001 /* WorkspaceView.swift */; };
+		A10000080000000000000001 /* AnalyzeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000080000000000000001 /* AnalyzeView.swift */; };
+		A10000090000000000000001 /* DecompilerWorkspaceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000090000000000000001 /* DecompilerWorkspaceView.swift */; };
+		A10000100000000000000001 /* EditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000100000000000000001 /* EditorView.swift */; };
+		A10000110000000000000001 /* AIAssistantView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000110000000000000001 /* AIAssistantView.swift */; };
+		A10000120000000000000001 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000120000000000000001 /* SettingsView.swift */; };
+		A10000130000000000000001 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B10000130000000000000001 /* Assets.xcassets */; };
+		A10000140000000000000001 /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = B10000140000000000000001 /* Localizable.strings */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		B00000010000000000000001 /* DylibStudioUltimate.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = DylibStudioUltimate.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		B10000000000000000000001 /* DylibStudioBridge.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = DylibStudioBridge.h; sourceTree = "<group>"; };
+		B10000010000000000000001 /* DylibStudioBridge.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = DylibStudioBridge.mm; sourceTree = "<group>"; };
+		B10000010000000000000002 /* DylibStudioUltimate-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "DylibStudioUltimate-Bridging-Header.h"; sourceTree = "<group>"; };
+		B10000020000000000000001 /* AppModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModels.swift; sourceTree = "<group>"; };
+		B10000030000000000000001 /* WorkspaceStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceStore.swift; sourceTree = "<group>"; };
+		B10000040000000000000001 /* VisionScreenshotAnalyzer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VisionScreenshotAnalyzer.swift; sourceTree = "<group>"; };
+		B10000050000000000000001 /* KeychainAndAuthService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainAndAuthService.swift; sourceTree = "<group>"; };
+		B10000060000000000000001 /* DylibStudioApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DylibStudioApp.swift; sourceTree = "<group>"; };
+		B10000070000000000000001 /* WorkspaceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceView.swift; sourceTree = "<group>"; };
+		B10000080000000000000001 /* AnalyzeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnalyzeView.swift; sourceTree = "<group>"; };
+		B10000090000000000000001 /* DecompilerWorkspaceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DecompilerWorkspaceView.swift; sourceTree = "<group>"; };
+		B10000100000000000000001 /* EditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorView.swift; sourceTree = "<group>"; };
+		B10000110000000000000001 /* AIAssistantView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIAssistantView.swift; sourceTree = "<group>"; };
+		B10000120000000000000001 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		B10000130000000000000001 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		B10000140000000000000002 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/Localizable.strings; sourceTree = "<group>"; };
+		B10000140000000000000003 /* ar */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = ar; path = ar.lproj/Localizable.strings; sourceTree = "<group>"; };
+		B10000150000000000000001 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXVariantGroup section */
+		B10000140000000000000001 /* Localizable.strings */ = {
+			isa = PBXVariantGroup;
+			children = (
+				B10000140000000000000002 /* en */,
+				B10000140000000000000003 /* ar */,
+			);
+			name = Localizable.strings;
+			sourceTree = "<group>";
+		};
+/* End PBXVariantGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		C10000010000000000000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		D10000000000000000000001 = {
+			isa = PBXGroup;
+			children = (
+				D10000010000000000000001 /* DylibStudioUltimate */,
+				D10000060000000000000001 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		D10000010000000000000001 /* DylibStudioUltimate */ = {
+			isa = PBXGroup;
+			children = (
+				D10000020000000000000001 /* Bridge */,
+				D10000030000000000000001 /* Core */,
+				D10000040000000000000001 /* Views */,
+				D10000050000000000000001 /* Resources */,
+			);
+			path = DylibStudioUltimate;
+			sourceTree = "<group>";
+		};
+		D10000020000000000000001 /* Bridge */ = {
+			isa = PBXGroup;
+			children = (
+				B10000000000000000000001 /* DylibStudioBridge.h */,
+				B10000010000000000000001 /* DylibStudioBridge.mm */,
+				B10000010000000000000002 /* DylibStudioUltimate-Bridging-Header.h */,
+			);
+			path = Bridge;
+			sourceTree = "<group>";
+		};
+		D10000030000000000000001 /* Core */ = {
+			isa = PBXGroup;
+			children = (
+				B10000020000000000000001 /* AppModels.swift */,
+				B10000030000000000000001 /* WorkspaceStore.swift */,
+				B10000040000000000000001 /* VisionScreenshotAnalyzer.swift */,
+				B10000050000000000000001 /* KeychainAndAuthService.swift */,
+			);
+			path = Core;
+			sourceTree = "<group>";
+		};
+		D10000040000000000000001 /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				B10000060000000000000001 /* DylibStudioApp.swift */,
+				B10000070000000000000001 /* WorkspaceView.swift */,
+				B10000080000000000000001 /* AnalyzeView.swift */,
+				B10000090000000000000001 /* DecompilerWorkspaceView.swift */,
+				B10000100000000000000001 /* EditorView.swift */,
+				B10000110000000000000001 /* AIAssistantView.swift */,
+				B10000120000000000000001 /* SettingsView.swift */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
+		D10000050000000000000001 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				B10000130000000000000001 /* Assets.xcassets */,
+				B10000140000000000000001 /* Localizable.strings */,
+				B10000150000000000000001 /* Info.plist */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+		D10000060000000000000001 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				B00000010000000000000001 /* DylibStudioUltimate.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		E10000010000000000000001 /* DylibStudioUltimate */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = F10000020000000000000001 /* Build configuration list for PBXNativeTarget "DylibStudioUltimate" */;
+			buildPhases = (
+				E20000010000000000000001 /* Sources */,
+				C10000010000000000000001 /* Frameworks */,
+				E30000010000000000000001 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = DylibStudioUltimate;
+			productName = DylibStudioUltimate;
+			productReference = B00000010000000000000001 /* DylibStudioUltimate.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		P10000010000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1600;
+				LastUpgradeCheck = 1600;
+			};
+			buildConfigurationList = F10000010000000000000001 /* Build configuration list for PBXProject "DylibStudioUltimate" */;
+			compatibilityVersion = "Xcode 15.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				ar,
+				Base,
+			);
+			mainGroup = D10000000000000000000001;
+			productRefGroup = D10000060000000000000001 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				E10000010000000000000001 /* DylibStudioUltimate */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		E30000010000000000000001 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A10000130000000000000001 /* Assets.xcassets in Resources */,
+				A10000140000000000000001 /* Localizable.strings in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		E20000010000000000000001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A10000010000000000000001 /* DylibStudioBridge.mm in Sources */,
+				A10000020000000000000001 /* AppModels.swift in Sources */,
+				A10000030000000000000001 /* WorkspaceStore.swift in Sources */,
+				A10000040000000000000001 /* VisionScreenshotAnalyzer.swift in Sources */,
+				A10000050000000000000001 /* KeychainAndAuthService.swift in Sources */,
+				A10000060000000000000001 /* DylibStudioApp.swift in Sources */,
+				A10000070000000000000001 /* WorkspaceView.swift in Sources */,
+				A10000080000000000000001 /* AnalyzeView.swift in Sources */,
+				A10000090000000000000001 /* DecompilerWorkspaceView.swift in Sources */,
+				A10000100000000000000001 /* EditorView.swift in Sources */,
+				A10000110000000000000001 /* AIAssistantView.swift in Sources */,
+				A10000120000000000000001 /* SettingsView.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		F20000010000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++17";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		F20000020000000000000001 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++17";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		F20000030000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_ACCENT_COLOR_NAME = AccentColor;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/../native/include",
+				);
+				INFOPLIST_FILE = DylibStudioUltimate/Resources/Info.plist;
+				LIBRARY_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/../build/ios/OS64/prefix/lib",
+				);
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-lc++",
+					"-lsqlite3",
+					"-lz",
+					"-framework",
+					"Vision",
+					"-framework",
+					"LocalAuthentication",
+					"-framework",
+					"Security",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.dylibstudio.ultimate;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_OBJC_BRIDGING_HEADER = "DylibStudioUltimate/Bridge/DylibStudioUltimate-Bridging-Header.h";
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		F20000040000000000000001 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_ACCENT_COLOR_NAME = AccentColor;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/../native/include",
+				);
+				INFOPLIST_FILE = DylibStudioUltimate/Resources/Info.plist;
+				LIBRARY_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/../build/ios/OS64/prefix/lib",
+				);
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-lc++",
+					"-lsqlite3",
+					"-lz",
+					"-framework",
+					"Vision",
+					"-framework",
+					"LocalAuthentication",
+					"-framework",
+					"Security",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.dylibstudio.ultimate;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_OBJC_BRIDGING_HEADER = "DylibStudioUltimate/Bridge/DylibStudioUltimate-Bridging-Header.h";
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		F10000010000000000000001 /* Build configuration list for PBXProject "DylibStudioUltimate" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				F20000010000000000000001 /* Debug */,
+				F20000020000000000000001 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		F10000020000000000000001 /* Build configuration list for PBXNativeTarget "DylibStudioUltimate" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				F20000030000000000000001 /* Debug */,
+				F20000040000000000000001 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = P10000010000000000000001 /* Project object */;
+}

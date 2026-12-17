@@ -1,0 +1,18 @@
+# Build outputs & downloaded upstream repos (reproducible via scripts/download_deps.sh)
+build/
+third_party/
+dist/*.ipa
+dist/*.xcarchive
+dist/*.zip
+tests/models/*.gguf
+tests/fixtures/generated/
+*.o
+*.a
+*.so
+*.dylib
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+.DS_Store
+xcuserdata/
+DerivedData/
