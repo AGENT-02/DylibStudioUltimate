@@ -148,11 +148,11 @@ for PLATFORM in OS64 SIMULATORARM64; do
     )
   fi
 
-  # 4. libarchive static
+  # 4. libarchive static (libraries only, no CLI executables)
   build_cmake_ios libarchive "$ROOT/third_party/libarchive" "$PLATFORM" \
-    -DENABLE_TEST=OFF -DENABLE_TAR=OFF -DENABLE_CPIO=OFF -DENABLE_CAT=OFF \
+    -DENABLE_TEST=OFF -DENABLE_TAR=OFF -DENABLE_CPIO=OFF -DENABLE_CAT=OFF -DENABLE_UNZIP=OFF \
     -DENABLE_OPENSSL=OFF -DENABLE_ICONV=OFF -DENABLE_LIBXML2=OFF -DENABLE_EXPAT=OFF \
-    -DENABLE_BZip2=OFF -DENABLE_LZO=OFF -DENABLE_ZSTD=ON -DENABLE_LZ4=ON -DENABLE_LZMA=ON
+    -DENABLE_BZip2=OFF -DENABLE_LZO=OFF -DENABLE_ZSTD=ON -DENABLE_LZ4=ON -DENABLE_LZMA=ON -DENABLE_ZLIB=ON
 
   # 5. Isolated Capstone 5.0.9 + Keystone 0.9.2 (installed to ISOLATED_PREFIX so raw archives don't collide with Rizin!)
   if [[ ! -f "$ISOLATED_PREFIX/lib/libcapstone.a" ]]; then
