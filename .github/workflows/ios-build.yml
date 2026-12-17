@@ -22,10 +22,39 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Select Xcode & install build toolchain
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
         run: |
+          set -eo pipefail
           ls -d /Applications/Xcode*.app || true
           xcodebuild -version
-          brew install cmake ninja meson pkg-config bison flex xcodegen autoconf automake libtool
+          # Install meson & ninja via pip in seconds (avoids slow Intel Homebrew source builds)
+          python3 -m pip install --break-system-packages -q meson ninja || pip3 install --user -q meson ninja
+          export PATH="$HOME/Library/Python/3.12/bin:$HOME/Library/Python/3.11/bin:$HOME/.local/bin:$PATH"
+          echo "$HOME/Library/Python/3.12/bin" >> "$GITHUB_PATH"
+          echo "$HOME/Library/Python/3.11/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+          # Install only missing CLI tools via Homebrew bottles
+          MISSING=""
+          for tool in cmake pkg-config bison flex autoconf automake libtool; do
+            if ! command -v "$tool" >/dev/null 2>&1; then
+              MISSING="$MISSING $tool"
+            fi
+          done
+          if [[ -n "$MISSING" ]]; then
+            brew install $MISSING
+          fi
+
+          # Download prebuilt XcodeGen release binary in ~2s instead of compiling from Swift source
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            curl -sL "https://github.com/yonaskolb/XcodeGen/releases/download/2.42.0/xcodegen.zip" -o /tmp/xcodegen.zip
+            unzip -qo /tmp/xcodegen.zip -d /tmp/xcodegen_bin
+            chmod +x /tmp/xcodegen_bin/xcodegen/bin/xcodegen
+            sudo ln -sf /tmp/xcodegen_bin/xcodegen/bin/xcodegen /usr/local/bin/xcodegen
+          fi
+          cmake --version && ninja --version && meson --version && xcodegen --version
 
       - name: Restore compiled iOS native dependencies cache
         uses: actions/cache/restore@v4
