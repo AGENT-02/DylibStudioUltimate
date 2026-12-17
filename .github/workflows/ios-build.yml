@@ -14,7 +14,7 @@ concurrency:
 jobs:
   build-ios-and-ipa:
     name: Build Native iOS XCFramework, Simulator Tests & Unsigned IPA
-    runs-on: macos-15
+    runs-on: macos-14
     timeout-minutes: 120
 
     steps:
@@ -23,18 +23,19 @@ jobs:
 
       - name: Select Xcode & install build toolchain
         run: |
-          sudo xcode-select -s /Applications/Xcode.app/Contents/Developer || true
+          ls -d /Applications/Xcode*.app || true
+          sudo xcode-select -s /Applications/Xcode_16.4.app/Contents/Developer 2>/dev/null || sudo xcode-select -s /Applications/Xcode.app/Contents/Developer || true
           xcodebuild -version
           brew install cmake ninja meson pkg-config bison flex xcodegen autoconf automake libtool
 
-      - name: Cache compiled iOS native dependencies
-        uses: actions/cache@v4
+      - name: Restore compiled iOS native dependencies cache
+        uses: actions/cache/restore@v4
         with:
           path: |
             build/ios
-          key: ios-native-deps-v1-${{ hashFiles('scripts/download_deps.sh', 'scripts/build_ios_all.sh', 'cmake/ios.toolchain.cmake') }}
+          key: ios-native-deps-v2-${{ hashFiles('scripts/download_deps.sh', 'scripts/build_ios_all.sh', 'cmake/ios.toolchain.cmake') }}
           restore-keys: |
-            ios-native-deps-v1-
+            ios-native-deps-v2-
 
       - name: Download pinned upstream native dependencies
         run: |
@@ -101,6 +102,14 @@ jobs:
       - name: Package Source Snapshot
         run: |
           zip -qr dist/DylibStudioUltimate-source.zip native ios scripts cmake docs README.md .github
+
+      - name: Save compiled iOS native dependencies cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            build/ios
+          key: ios-native-deps-v2-${{ hashFiles('scripts/download_deps.sh', 'scripts/build_ios_all.sh', 'cmake/ios.toolchain.cmake') }}-${{ github.run_id }}
 
       - name: Upload Unsigned IPA, Source Code, Simulator Test Results & Build Logs
         if: always()
