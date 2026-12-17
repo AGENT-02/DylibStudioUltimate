@@ -6,6 +6,7 @@
 # Apple `ld -r -exported_symbol` so Rizin's bundled Capstone 6 never collides, statically embeds
 # rz-ghidra (Native Ghidra C++ Decompiler + SLEIGH), and merges into DylibStudioCore.xcframework.
 set -euo pipefail
+export CMAKE_POLICY_VERSION_MINIMUM=3.5  # inherited by nested CMake (e.g. Keystone LLVM NATIVE sub-configure)
 
 if [[ "$(uname -s)" != "Darwin" ]]; then
   echo "ERROR: scripts/build_ios_all.sh must be executed on macOS with Xcode SDKs." >&2
