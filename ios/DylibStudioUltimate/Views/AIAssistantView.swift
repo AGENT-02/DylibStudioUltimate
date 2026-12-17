@@ -1,6 +1,7 @@
 import PhotosUI
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 /// Offline Multimodal AI Assistant powered by Tier-1 deterministic native tool execution
 /// + Tier-2 lazy-loaded Metal-accelerated llama.cpp quantized model + Apple Vision OCR/Embeddings.

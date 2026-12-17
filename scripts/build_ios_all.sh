@@ -26,6 +26,8 @@ if [[ "$(uname -m)" == "x86_64" ]]; then
 fi
 echo "Host macOS arch: $(uname -m) -> Building OS64 (iPhone ARM64) + $SIM_PLATFORM (iOS Simulator)"
 
+NINJA_BIN="$(command -v ninja)"
+
 build_cmake_ios() {
   local name="$1"
   local src="$2"
@@ -37,13 +39,16 @@ build_cmake_ios() {
     echo "[cache-hit] $name ($platform)"
     return 0
   fi
+  rm -rf "$bdir"
   cmake -S "$src" -B "$bdir" -G Ninja \
+    -DCMAKE_MAKE_PROGRAM="$NINJA_BIN" \
     -DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN" \
     -DIOS_PLATFORM="$platform" \
     -DIOS_DEPLOYMENT_TARGET="$IOS_DEPLOYMENT_TARGET" \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_INSTALL_PREFIX="$prefix" \
     -DCMAKE_PREFIX_PATH="$prefix" \
+    -DCMAKE_IGNORE_PREFIX_PATH="/usr/local;/opt/homebrew" \
     -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
     -DBUILD_SHARED_LIBS=OFF \
     "$@"
@@ -55,6 +60,7 @@ build_cmake_ios() {
 write_meson_ios_crossfile() {
   local platform="$1"
   local out_file="$2"
+  local prefix="$3"
   local sdk="iphoneos"
   local arch="arm64"
   local cpu_family="aarch64"
@@ -84,6 +90,9 @@ ar = '$ar'
 strip = '$strip'
 pkgconfig = 'pkg-config'
 
+[properties]
+pkg_config_libdir = '$prefix/lib/pkgconfig'
+
 [built-in options]
 c_args = ['-arch', '$arch', '-isysroot', '$sysroot', '$min_flag', '-fPIC']
 cpp_args = ['-arch', '$arch', '-isysroot', '$sysroot', '$min_flag', '-fPIC']
@@ -108,16 +117,19 @@ for PLATFORM in OS64 "$SIM_PLATFORM"; do
   ARCH_NAME="arm64"
   HOST_TRIPLET="aarch64-apple-darwin"
   MIN_FLAG="-miphoneos-version-min=${IOS_DEPLOYMENT_TARGET}"
+  LD_PLAT="ios"
   if [[ "$PLATFORM" == "SIMULATORARM64" ]]; then
     SDK_NAME="iphonesimulator"
     ARCH_NAME="arm64"
     HOST_TRIPLET="aarch64-apple-darwin"
     MIN_FLAG="-mios-simulator-version-min=${IOS_DEPLOYMENT_TARGET}"
+    LD_PLAT="ios-simulator"
   elif [[ "$PLATFORM" == "SIMULATOR64" ]]; then
     SDK_NAME="iphonesimulator"
     ARCH_NAME="x86_64"
     HOST_TRIPLET="x86_64-apple-darwin"
     MIN_FLAG="-mios-simulator-version-min=${IOS_DEPLOYMENT_TARGET}"
+    LD_PLAT="ios-simulator"
   fi
   SYSROOT="$(xcrun --sdk "$SDK_NAME" --show-sdk-path)"
   CC_BIN="$(xcrun --sdk "$SDK_NAME" --find clang)"
@@ -183,7 +195,9 @@ for PLATFORM in OS64 "$SIM_PLATFORM"; do
 
   # 5. Isolated Capstone 5.0.9 + Keystone 0.9.2
   if [[ ! -f "$ISOLATED_PREFIX/lib/libcapstone.a" ]]; then
+    rm -rf "$ROOT/build/ios/$PLATFORM/capstone"
     cmake -S "$ROOT/third_party/capstone" -B "$ROOT/build/ios/$PLATFORM/capstone" -G Ninja \
+      -DCMAKE_MAKE_PROGRAM="$NINJA_BIN" -DCMAKE_IGNORE_PREFIX_PATH="/usr/local;/opt/homebrew" \
       -DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN" -DIOS_PLATFORM="$PLATFORM" -DIOS_DEPLOYMENT_TARGET="$IOS_DEPLOYMENT_TARGET" \
       -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$ISOLATED_PREFIX" -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DBUILD_SHARED_LIBS=OFF \
       -DCAPSTONE_ARCHITECTURE_DEFAULT=OFF -DCAPSTONE_ARM64_SUPPORT=ON \
@@ -193,7 +207,9 @@ for PLATFORM in OS64 "$SIM_PLATFORM"; do
   fi
 
   if [[ ! -f "$ISOLATED_PREFIX/lib/libkeystone.a" ]]; then
+    rm -rf "$ROOT/build/ios/$PLATFORM/keystone"
     cmake -S "$ROOT/third_party/keystone" -B "$ROOT/build/ios/$PLATFORM/keystone" -G Ninja \
+      -DCMAKE_MAKE_PROGRAM="$NINJA_BIN" -DCMAKE_IGNORE_PREFIX_PATH="/usr/local;/opt/homebrew" \
       -DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN" -DIOS_PLATFORM="$PLATFORM" -DIOS_DEPLOYMENT_TARGET="$IOS_DEPLOYMENT_TARGET" \
       -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$ISOLATED_PREFIX" -DBUILD_SHARED_LIBS=OFF \
       -DBUILD_LIBS_ONLY=ON -DLLVM_TARGETS_TO_BUILD="AArch64" -DCMAKE_POLICY_VERSION_MINIMUM=3.5
@@ -215,7 +231,9 @@ for PLATFORM in OS64 "$SIM_PLATFORM"; do
   if [[ ! -f "$PREFIX/lib/libllama.a" ]]; then
     LLAMA_METAL_FLAG="ON"
     if [[ "$PLATFORM" != "OS64" ]]; then LLAMA_METAL_FLAG="OFF"; fi
+    rm -rf "$ROOT/build/ios/$PLATFORM/llama.cpp"
     cmake -S "$ROOT/third_party/llama.cpp" -B "$ROOT/build/ios/$PLATFORM/llama.cpp" -G Ninja \
+      -DCMAKE_MAKE_PROGRAM="$NINJA_BIN" -DCMAKE_IGNORE_PREFIX_PATH="/usr/local;/opt/homebrew" \
       -DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN" -DIOS_PLATFORM="$PLATFORM" \
       -DIOS_DEPLOYMENT_TARGET="$IOS_DEPLOYMENT_TARGET" -DCMAKE_BUILD_TYPE=Release \
       -DCMAKE_INSTALL_PREFIX="$PREFIX" -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DBUILD_SHARED_LIBS=OFF \
@@ -233,32 +251,35 @@ for PLATFORM in OS64 "$SIM_PLATFORM"; do
   # 8. Rizin v0.9.1 (static, debugger disabled for non-jailbroken iOS)
   if [[ ! -f "$PREFIX/lib/librz_core.a" ]]; then
     CROSS_FILE="$ROOT/build/ios/$PLATFORM/meson_ios.ini"
-    write_meson_ios_crossfile "$PLATFORM" "$CROSS_FILE"
+    write_meson_ios_crossfile "$PLATFORM" "$CROSS_FILE" "$PREFIX"
     rm -rf "$ROOT/build/ios/$PLATFORM/rizin"
     meson setup "$ROOT/build/ios/$PLATFORM/rizin" "$ROOT/third_party/rizin" \
       --cross-file "$CROSS_FILE" \
       --prefix="$PREFIX" --libdir=lib --buildtype=release \
       --default-library=static \
       -Denable_tests=false -Denable_rz_test=false -Ddebugger=false \
-      -Duse_sys_capstone=disabled -Duse_sys_openssl=disabled -Duse_sys_lz4=disabled -Duse_sys_zlib=enabled \
+      -Duse_sys_capstone=disabled -Duse_sys_openssl=auto -Duse_sys_lz4=auto -Duse_sys_libzstd=auto -Duse_sys_lzma=auto -Duse_sys_zlib=auto \
       -Dsubprojects_check=false
     ninja -C "$ROOT/build/ios/$PLATFORM/rizin" -j"$JOBS"
     ninja -C "$ROOT/build/ios/$PLATFORM/rizin" install
   fi
 
-  # 9. rz-ghidra v0.9.0 (Native Ghidra C++ Decompiler + pugixml built STATICALLY with -DCORELIB)
-  if [[ ! -f "$PREFIX/lib/libghidra_decompiler.a" ]]; then
+  # 9. rz-ghidra v0.9.0 (Native Ghidra C++ Decompiler + SLEIGH + pugixml built STATICALLY with -DCORELIB)
+  if [[ ! -f "$PREFIX/lib/libghidra_libdecomp.a" ]]; then
     echo "=== Building rz-ghidra static Native Ghidra C++ Decompiler ($PLATFORM) ==="
+    rm -rf "$ROOT/build/ios/$PLATFORM/rz-ghidra"
     cmake -S "$ROOT/third_party/rz-ghidra" -B "$ROOT/build/ios/$PLATFORM/rz-ghidra" -G Ninja \
+      -DCMAKE_MAKE_PROGRAM="$NINJA_BIN" -DCMAKE_IGNORE_PREFIX_PATH="/usr/local;/opt/homebrew" \
       -DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN" -DIOS_PLATFORM="$PLATFORM" -DIOS_DEPLOYMENT_TARGET="$IOS_DEPLOYMENT_TARGET" \
       -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$PREFIX" -DCMAKE_PREFIX_PATH="$PREFIX" \
       -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
       -DRizin_DIR="$PREFIX/lib/cmake/Rizin" -DBUILD_SHARED_LIBS=OFF \
       -DBUILD_CUTTER_PLUGIN=OFF -DBUILD_SLASPECS=OFF -DBUILD_SLEIGH_PLUGIN=OFF -DUSE_SYSTEM_PUGIXML=OFF \
       -DCMAKE_CXX_FLAGS="-DCORELIB"
-    cmake --build "$ROOT/build/ios/$PLATFORM/rz-ghidra" --target ghidra_decompiler pugixml -j"$JOBS"
-    find "$ROOT/build/ios/$PLATFORM/rz-ghidra" -name "libghidra_decompiler.a" -exec cp {} "$PREFIX/lib/" \;
-    find "$ROOT/build/ios/$PLATFORM/rz-ghidra" -name "libpugixml.a" -exec cp {} "$PREFIX/lib/" \;
+    cmake --build "$ROOT/build/ios/$PLATFORM/rz-ghidra" --target ghidra_libdecomp pugixml -j"$JOBS"
+    for ghlib in libghidra_base.a libghidra_decompiler.a libghidra_sleigh.a libghidra_libdecomp.a libpugixml.a; do
+      find "$ROOT/build/ios/$PLATFORM/rz-ghidra" -name "$ghlib" -exec cp {} "$PREFIX/lib/" \;
+    done
   fi
 
   # Compile rz-ghidra core plugin C++ sources statically with -DCORELIB
@@ -286,6 +307,7 @@ for PLATFORM in OS64 "$SIM_PLATFORM"; do
     -c "$ROOT/native/src/disasm_engine.cpp" -o "$CORE_OBJ_DIR/disasm_engine_raw.o"
 
   "$LD_BIN" -r -arch "$ARCH_NAME" \
+    -platform_version "$LD_PLAT" "$IOS_DEPLOYMENT_TARGET" "$IOS_DEPLOYMENT_TARGET" \
     -exported_symbol _ds_disassemble_range_json \
     -exported_symbol _ds_assemble_arm64_json \
     "$CORE_OBJ_DIR/disasm_engine_raw.o" \
