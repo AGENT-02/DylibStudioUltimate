@@ -14,7 +14,7 @@ concurrency:
 jobs:
   build-ios-and-ipa:
     name: Build Native iOS XCFramework, Simulator Tests & Unsigned IPA
-    runs-on: macos-14
+    runs-on: macos-latest
     timeout-minutes: 120
 
     steps:
@@ -24,7 +24,6 @@ jobs:
       - name: Select Xcode & install build toolchain
         run: |
           ls -d /Applications/Xcode*.app || true
-          sudo xcode-select -s /Applications/Xcode_16.4.app/Contents/Developer 2>/dev/null || sudo xcode-select -s /Applications/Xcode.app/Contents/Developer || true
           xcodebuild -version
           brew install cmake ninja meson pkg-config bison flex xcodegen autoconf automake libtool
 
