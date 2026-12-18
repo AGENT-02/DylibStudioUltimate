@@ -98,7 +98,7 @@ jobs:
           if [[ "$SIM_ARCH" != "arm64" ]]; then SIM_ARCH="x86_64"; fi
           echo "Using iOS Simulator architecture: $SIM_ARCH"
           DERIVED_DATA_PATH="$RUNNER_TEMP/DylibStudioUltimateDerivedData"
-          xcodebuild build \
+          xcodebuild build-for-testing \
             -project ios/DylibStudioUltimate.xcodeproj \
             -scheme DylibStudioUltimate \
             -destination "platform=iOS Simulator,id=$SIM_ID" \
@@ -106,8 +106,8 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             ARCHS="$SIM_ARCH" \
-            2>&1 | tee simulator_app_build.log
-          xcodebuild test \
+            2>&1 | tee simulator_build_for_testing.log
+          xcodebuild test-without-building \
             -project ios/DylibStudioUltimate.xcodeproj \
             -scheme DylibStudioUltimate \
             -destination "platform=iOS Simulator,id=$SIM_ID" \
@@ -164,7 +164,7 @@ jobs:
             dist/DylibStudioUltimate-source.zip
             dist/SimulatorTests.xcresult
             build_native_ios.log
-            simulator_app_build.log
+            simulator_build_for_testing.log
             simulator_tests.log
             ios_archive.log
           retention-days: 30
