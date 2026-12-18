@@ -72,7 +72,7 @@ struct BinaryImportService {
             let extractionDirectory = projectDirectory.appendingPathComponent("extracted", isDirectory: true)
             try FileManager.default.createDirectory(at: extractionDirectory, withIntermediateDirectories: true)
             let inspected = Self.parseNativeResult(
-                DylibStudioBridge.inspectArchive(atPath: sourceCopyURL.path),
+                DylibStudioBridge.inspectArchive(sourceCopyURL.path),
                 failureMessage: "This ZIP or IPA file could not be opened. Verify that it is a valid, unencrypted archive."
             )
             guard inspected["ok"] as? Bool == true else {
@@ -222,9 +222,9 @@ struct BinaryImportService {
         guard let handle = try? FileHandle(forReadingFrom: url) else { return false }
         defer { try? handle.close() }
         guard let bytes = try? handle.read(upToCount: 4), bytes.count >= 4 else { return false }
-        return bytes[0] == 0x50 && bytes[1] == 0x4B &&
-            [(UInt8(0x03), UInt8(0x04)), (UInt8(0x05), UInt8(0x06)), (UInt8(0x07), UInt8(0x08))]
-            .contains((bytes[2], bytes[3]))
+        guard bytes[0] == 0x50, bytes[1] == 0x4B else { return false }
+        let signature = (UInt16(bytes[2]) << 8) | UInt16(bytes[3])
+        return [0x0304, 0x0506, 0x0708].contains(signature)
     }
 
     private static func logAndReport(
