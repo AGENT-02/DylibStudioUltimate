@@ -62,9 +62,11 @@ struct Report {
     let digest: String
     let analysis: String
     let hex: String
+    let picture: Picture?
     let editable: String?
     init(_ file: URL) throws {
         let data = try Data(contentsOf:file,options:.mappedIfSafe)
+        picture = try? Picture(file)
         url = file
         digest = hash(data)
         analysis = data.withUnsafeBytes { raw in
@@ -82,6 +84,7 @@ struct Report {
     init() {
         if CommandLine.arguments.contains("--self-test") {
             do {
+                try imageTest()
                 let url = fm.temporaryDirectory.appendingPathComponent("menu.json")
                 let d = Data(#"{"menu":"ملف"}"#.utf8)
                 try d.write(to:url)
@@ -89,7 +92,7 @@ struct Report {
                 let edited = try save(Data("{}".utf8),original:copy)
                 guard try Report(copy).digest == hash(d), try Report(edited).editable == "{}",
                       (try? save(Data("{".utf8),original:copy)) == nil else { return }
-                try Data("PASS: coordinated import, Arabic JSON, verified export, invalid edit rejected\n".utf8).write(to:docs.appendingPathComponent("pass"))
+                try Data("PASS: PNG replacement, coordinated import, Arabic JSON, verified export, invalid edit rejected\n".utf8).write(to:docs.appendingPathComponent("pass"))
             } catch { print(error) }
         }
     }
@@ -108,6 +111,10 @@ struct Home: View {
     @State var index = 0
     @State var draft = ""
     @State var search = ""
+    @State var matches = [URL:Float]()
+    @State var replacePicker = false
+    @State var replacement: Picture?
+    @State var ocr = ""
     @State var review = false
     func l(_ en:String,_ arabic:String)->String { ar ? arabic : en }
     func work<T>(_ action:@escaping () throws -> T, then:@escaping (T)->Void) {
@@ -122,7 +129,7 @@ struct Home: View {
     }
     func open(_ url: URL, at position:Int? = nil) {
         work({try Report(url)}) { value in
-            report = value
+            matches = [:]; ocr = ""; report = value
             draft = value.editable ?? ""
             if let position {index = position} else {versions = [url];index = 0}
         }
@@ -130,6 +137,7 @@ struct Home: View {
     func saveVersion(_ url: URL) {
         let data = Data(draft.utf8)
         work({try save(data,original:url)}) { output in
+            items.insert(output,at:0)
             versions = Array(versions.prefix(index+1)) + [output]
             open(output,at:index+1)
             UINotificationFeedbackGenerator().notificationOccurred(.success)
@@ -193,7 +201,62 @@ struct Home: View {
             } message: { Text(message) }
         }.environment(\.layoutDirection,ar ? .rightToLeft : .leftToRight)
     }
+    @ViewBuilder func imageTools(_ r:Report) -> some View {
+        if let picture = r.picture {
+            Section(l("Image tools","أدوات الصور")) {
+                Image(decorative:picture.image,scale:1).resizable().scaledToFit().frame(maxHeight:200)
+                Text("\(picture.image.width) × \(picture.image.height) • \(picture.type)")
+                Button(l("Read text with Vision","قراءة النص")) {
+                    work({try picture.recognize()}) {ocr = $0.isEmpty ? l("No text found","لا يوجد نص") : $0}
+                }
+                if !ocr.isEmpty {Text(ocr).textSelection(.enabled)}
+                Button(l("Rank up to 50 local images","ترتيب حتى ٥٠ صورة محلية")) {
+                    let candidates = items.filter {$0 != r.url && ["png","jpg","jpeg"].contains($0.pathExtension.lowercased())}
+                    work({
+                        let ref = try picture.printVector()
+                        var scores = [URL:Float]()
+                        for url in candidates.prefix(50) {
+                            autoreleasepool {
+                                var score:Float = 0
+                                if let vector = try? Picture(url).printVector(),
+                                   (try? ref.computeDistance(&score,to:vector)) != nil { scores[url] = score }
+                            }
+                        }
+                        return scores
+                    }) { scores in
+                        matches = scores
+                        if scores.isEmpty {message = l("No matches available","لا توجد نتائج")}
+                    }
+                }
+                ForEach(matches.keys.sorted {matches[$0,default:0]<matches[$1,default:0]}.prefix(8),id:\.self) { url in
+                    Button(url.lastPathComponent + String(format:" • %.3f",matches[url,default:0])) {open(url)}
+                }
+                Button(l("Choose replacement image","اختيار صورة بديلة")) {replacePicker = true}
+                    .fileImporter(isPresented:$replacePicker,allowedContentTypes:[.png,.jpeg]) { response in
+                        work({try Picture(coordinatedCopy(response.get()))}) { value in replacement = value }
+                    }
+            }
+            .sheet(isPresented:Binding(get:{replacement != nil},set:{if !$0 {replacement=nil}})) {
+                if let value = replacement {
+                    VStack(spacing:20) {
+                        Text(r.url.lastPathComponent).font(.headline)
+                        Image(decorative:value.image,scale:1).resizable().scaledToFit().frame(maxHeight:300)
+                        Button(l("Create replacement copy","إنشاء نسخة بديلة")) {
+                            replacement = nil
+                            work({try value.replacing(r.url)}) { output in
+                                items.insert(output,at:0)
+                                versions = Array(versions.prefix(index+1)) + [output]
+                                open(output,at:index+1)
+                            }
+                        }.buttonStyle(.borderedProminent)
+                        Button(l("Cancel","إلغاء")) {replacement = nil}
+                    }.padding()
+                }
+            }
+        }
+    }
     @ViewBuilder func details(_ r: Report) -> some View {
+        imageTools(r)
         Section(r.url.lastPathComponent) {
             ShareLink(item:r.url) {Label(l("Share current copy","مشاركة النسخة الحالية"),systemImage:"square.and.arrow.up")}
             if let base = r.editable {
@@ -204,9 +267,11 @@ struct Home: View {
                     .confirmationDialog(l("Keep original and save these changes?","حفظ التعديلات مع الاحتفاظ بالأصل؟"),isPresented:$review) {
                         Button(l("Save","حفظ")) {saveVersion(r.url)}
                     } message: {Text("\(base.utf8.count) → \(draft.utf8.count) bytes")}
+            }
+            if versions.count > 1 {
                 Button(l("Undo saved edit","تراجع")) {open(versions[index-1],at:index-1)}.disabled(index==0)
                 Button(l("Redo","إعادة")) {open(versions[index+1],at:index+1)}.disabled(index+1>=versions.count)
-            } else {
+            } else if r.editable == nil && r.picture == nil {
                 Text(l("Read only. Editing supports UTF-8 JSON, plists and strings up to 2 MB.","للقراءة فقط. يدعم التحرير ملفات JSON و plist و strings بترميز UTF-8 حتى ٢ ميغابايت.")).font(.footnote)
             }
             Text("SHA-256  "+r.digest).font(.caption.monospaced()).textSelection(.enabled)

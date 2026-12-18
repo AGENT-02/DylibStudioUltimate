@@ -1,0 +1,77 @@
+import SwiftUI
+import Vision
+import ImageIO
+import UniformTypeIdentifiers
+
+struct Picture {
+    let image: CGImage
+    let type: String
+    init(_ url: URL) throws {
+        guard let src = CGImageSourceCreateWithURL(url as CFURL,nil),
+              CGImageSourceGetCount(src) == 1,
+              let kind = CGImageSourceGetType(src) as String?,
+              [UTType.png.identifier,UTType.jpeg.identifier].contains(kind),
+              let props = CGImageSourceCopyPropertiesAtIndex(src,0,nil) as? [String:Any],
+              let w = props[kCGImagePropertyPixelWidth as String] as? Int,
+              let h = props[kCGImagePropertyPixelHeight as String] as? Int,
+              w>0,h>0,w<=8192,h<=8192,w*h<=16000000,
+              (props[kCGImagePropertyOrientation as String] as? Int ?? 1)==1,
+              let decoded = CGImageSourceCreateImageAtIndex(src,0,[kCGImageSourceShouldCacheImmediately:true] as CFDictionary),
+              CGImageSourceGetStatusAtIndex(src,0) == .statusComplete
+        else {throw CocoaError(.fileReadCorruptFile)}
+        image = decoded
+        type = kind
+    }
+    func printVector() throws -> VNFeaturePrintObservation {
+        let request = VNGenerateImageFeaturePrintRequest()
+        try VNImageRequestHandler(cgImage:image,options:[:]).perform([request])
+        guard let vector = request.results?.first as? VNFeaturePrintObservation else {throw CocoaError(.fileReadUnknown)}
+        return vector
+    }
+    func recognize() throws -> String {
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        request.automaticallyDetectsLanguage = true
+        try VNImageRequestHandler(cgImage:image,options:[:]).perform([request])
+        return (request.results ?? []).compactMap {$0.topCandidates(1).first?.string}.joined(separator:"\n")
+    }
+    func replacing(_ target: URL) throws -> URL {
+        let old = try Picture(target)
+        guard old.image.width == image.width,old.image.height == image.height else {throw ImageIssue.size}
+        let dir = docs.appendingPathComponent(UUID().uuidString)
+        try fm.createDirectory(at:dir,withIntermediateDirectories:true)
+        let url = dir.appendingPathComponent(target.lastPathComponent)
+        do {
+            let bytes = NSMutableData()
+            guard let dest = CGImageDestinationCreateWithData(bytes,old.type as CFString,1,nil) else {throw CocoaError(.fileWriteUnknown)}
+            CGImageDestinationAddImage(dest,image,nil)
+            guard CGImageDestinationFinalize(dest) else {throw CocoaError(.fileWriteUnknown)}
+            try (bytes as Data).write(to:url,options:.atomic)
+            let check = try Picture(url)
+            guard check.type == old.type, check.image.width == image.width, check.image.height == image.height,
+                  try hash(Data(contentsOf:url)) == hash(bytes as Data) else {throw CocoaError(.fileWriteUnknown)}
+            return url
+        } catch {try? fm.removeItem(at:dir);throw error}
+    }
+}
+enum ImageIssue: LocalizedError {
+    case size
+    var errorDescription: String? {"Pixel dimensions must match. يجب تطابق أبعاد الصورة"}
+}
+func imageTest() throws {
+    let dir = fm.temporaryDirectory
+    func make(_ name:String,_ color:UIColor) throws -> URL {
+        let url = dir.appendingPathComponent(name)
+        let bytes = UIGraphicsImageRenderer(size:CGSize(width:80,height:80)).pngData { ctx in
+            color.setFill()
+            ctx.fill(CGRect(x:0,y:0,width:80,height:80))
+        }
+        try bytes.write(to:url)
+        return url
+    }
+    let a = try make("a.png",.red), b = try make("b.png",.blue)
+    let before = try Data(contentsOf:a)
+    let output = try Picture(b).replacing(a)
+    guard try Data(contentsOf:a)==before,try Data(contentsOf:output) != before else {throw CocoaError(.fileWriteUnknown)}
+    try fm.removeItem(at:output.deletingLastPathComponent())
+}
