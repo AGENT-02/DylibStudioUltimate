@@ -22,10 +22,12 @@ schemes:
       targets:
         DylibStudioUltimate: all
         DylibStudioUltimateTests: [test]
+        DylibStudioUltimateUITests: [test]
     test:
       config: Debug
       targets:
         - DylibStudioUltimateTests
+        - DylibStudioUltimateUITests
     run:
       config: Debug
     profile:
@@ -102,3 +104,17 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         TEST_HOST: "$(BUILT_PRODUCTS_DIR)/DylibStudioUltimate.app/DylibStudioUltimate"
         BUNDLE_LOADER: "$(TEST_HOST)"
+
+  DylibStudioUltimateUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: DylibStudioUltimateUITests
+    dependencies:
+      - target: DylibStudioUltimate
+    settings:
+      base:
+        PRODUCT_NAME: DylibStudioUltimateUITests
+        PRODUCT_BUNDLE_IDENTIFIER: com.dylibstudio.ultimate.uitests
+        GENERATE_INFOPLIST_FILE: YES

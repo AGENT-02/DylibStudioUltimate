@@ -255,6 +255,7 @@ struct HexInspectorEditorView: View {
     @State private var bigEndian = false
     @State private var patternQuery = "cf fa ?? fe"
     @State private var patternOutput = ""
+    @State private var isWorking = false
 
     var body: some View {
         List {
@@ -266,10 +267,26 @@ struct HexInspectorEditorView: View {
                     Button("Read 256 B") {
                         guard let path = store.activeProject?.workingBinaryPath else { return }
                         let off = UInt64(offsetHex.replacingOccurrences(of: "0x", with: ""), radix: 16) ?? 0
-                        hexOutput = DylibStudioBridge.readHex(fromBinary: path, offset: off, length: 256)
-                        inspectorOutput = DylibStudioBridge.inspectHexTypes(atBinary: path, offset: off, bigEndian: bigEndian)
+                        let useBigEndian = bigEndian
+                        isWorking = true
+                        Task {
+                            do {
+                                let output = try await SerializedNativeWorker.shared.perform {
+                                    (
+                                        DylibStudioBridge.readHex(fromBinary: path, offset: off, length: 256),
+                                        DylibStudioBridge.inspectHexTypes(atBinary: path, offset: off, bigEndian: useBigEndian)
+                                    )
+                                }
+                                hexOutput = output.0
+                                inspectorOutput = output.1
+                            } catch {
+                                store.lastError = "Hex inspection failed: \(error.localizedDescription)"
+                            }
+                            isWorking = false
+                        }
                     }
                     .buttonStyle(.borderedProminent)
+                    .disabled(isWorking)
                 }
                 Toggle("Big Endian", isOn: $bigEndian)
                 if !hexOutput.isEmpty {
@@ -292,8 +309,20 @@ struct HexInspectorEditorView: View {
                         .environment(\.layoutDirection, .leftToRight)
                     Button("Search") {
                         guard let path = store.activeProject?.workingBinaryPath else { return }
-                        patternOutput = DylibStudioBridge.searchHexPattern(patternQuery, inBinary: path, maxResults: 50)
+                        let query = patternQuery
+                        isWorking = true
+                        Task {
+                            do {
+                                patternOutput = try await SerializedNativeWorker.shared.perform {
+                                    DylibStudioBridge.searchHexPattern(query, inBinary: path, maxResults: 50)
+                                }
+                            } catch {
+                                store.lastError = "Hex pattern search failed: \(error.localizedDescription)"
+                            }
+                            isWorking = false
+                        }
                     }
+                    .disabled(isWorking)
                 }
                 if !patternOutput.isEmpty {
                     Text(patternOutput)
@@ -309,6 +338,7 @@ struct AssemblyExplorerEditorView: View {
     @ObservedObject var store: WorkspaceStore
     @State private var asmInput = "mov x0, #1; ret"
     @State private var assembleResult = ""
+    @State private var isWorking = false
 
     var body: some View {
         List {
@@ -317,9 +347,21 @@ struct AssemblyExplorerEditorView: View {
                     .font(.caption.monospaced())
                     .environment(\.layoutDirection, .leftToRight)
                 Button("Assemble & Verify") {
-                    assembleResult = DylibStudioBridge.assembleARM64(asmInput, baseVA: 0x100004000)
+                    let input = asmInput
+                    isWorking = true
+                    Task {
+                        do {
+                            assembleResult = try await SerializedNativeWorker.shared.perform {
+                                DylibStudioBridge.assembleARM64(input, baseVA: 0x100004000)
+                            }
+                        } catch {
+                            assembleResult = "Assembly failed: \(error.localizedDescription)"
+                        }
+                        isWorking = false
+                    }
                 }
                 .buttonStyle(.borderedProminent)
+                .disabled(isWorking)
                 if !assembleResult.isEmpty {
                     Text(assembleResult)
                         .font(.caption2.monospaced())
@@ -334,6 +376,7 @@ struct AssemblyExplorerEditorView: View {
 struct ModificationHistoryView: View {
     @ObservedObject var store: WorkspaceStore
     @State private var snapshotName = ""
+    @State private var isWorking = false
 
     var body: some View {
         List {
@@ -342,10 +385,24 @@ struct ModificationHistoryView: View {
                     TextField(store.L("snapshot_name_placeholder"), text: $snapshotName)
                     Button(store.L("create")) {
                         guard !snapshotName.isEmpty else { return }
-                        _ = store.bridge.createSnapshotNamed(snapshotName)
-                        store.snapshotsJSON = store.bridge.listSnapshotsJSON()
-                        snapshotName = ""
+                        let name = snapshotName
+                        let nativeBridge = store.bridge
+                        isWorking = true
+                        Task {
+                            do {
+                                let result = try await SerializedNativeWorker.shared.perform {
+                                    _ = nativeBridge.createSnapshotNamed(name)
+                                    return nativeBridge.listSnapshotsJSON()
+                                }
+                                store.snapshotsJSON = result
+                                snapshotName = ""
+                            } catch {
+                                store.lastError = "Snapshot creation failed: \(error.localizedDescription)"
+                            }
+                            isWorking = false
+                        }
                     }
+                    .disabled(isWorking)
                 }
                 Text(store.snapshotsJSON.isEmpty ? "[]" : store.snapshotsJSON)
                     .font(.caption2.monospaced())

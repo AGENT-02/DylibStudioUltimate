@@ -1,5 +1,4 @@
 import SwiftUI
-import UniformTypeIdentifiers
 
 struct WorkspaceView: View {
     @ObservedObject var store: WorkspaceStore
@@ -44,6 +43,20 @@ struct WorkspaceView: View {
                 }
 
                 // Active Analysis Progress
+                if store.isImporting {
+                    Section("Importing") {
+                        VStack(alignment: .leading, spacing: 8) {
+                            ProgressView(value: store.importProgress)
+                                .progressViewStyle(.linear)
+                                .accessibilityIdentifier("importProgress")
+                            Text(store.importStageText)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .accessibilityIdentifier("importStage")
+                        }
+                    }
+                }
+
                 if store.isAnalyzing {
                     Section(store.L("active_tasks")) {
                         VStack(alignment: .leading, spacing: 8) {
@@ -72,6 +85,8 @@ struct WorkspaceView: View {
                     } label: {
                         Label(store.L("action_import_file"), systemImage: "square.and.arrow.down")
                     }
+                    .accessibilityIdentifier("importBinaryButton")
+                    .disabled(store.isImporting)
 
                     if let active = store.activeProject {
                         Button {
@@ -114,6 +129,7 @@ struct WorkspaceView: View {
                         Label(err, systemImage: "exclamationmark.triangle.fill")
                             .font(.footnote)
                             .foregroundStyle(.orange)
+                            .accessibilityIdentifier("importError")
                     }
                 }
 
@@ -143,18 +159,19 @@ struct WorkspaceView: View {
                                     }
                                 }
                             }
+                            .accessibilityIdentifier("importedProject-\(proj.sha256)")
                         }
                     }
                 }
             }
             .navigationTitle(store.L("tab_workspace"))
-            .fileImporter(
-                isPresented: $showingImporter,
-                allowedContentTypes: [.data, .archive, .zip, .item],
-                allowsMultipleSelection: false
-            ) { result in
-                if case .success(let urls) = result, let first = urls.first {
-                    store.importBinary(from: first)
+            .sheet(isPresented: $showingImporter) {
+                UnrestrictedDocumentPicker(isPresented: $showingImporter) { urls in
+                    guard let selectedURL = urls.first else {
+                        store.lastError = "No file was returned by Files. Select an item and try again."
+                        return
+                    }
+                    store.importBinary(from: selectedURL)
                 }
             }
             .alert(store.L("action_recover_source"), isPresented: $showingExportAlert) {

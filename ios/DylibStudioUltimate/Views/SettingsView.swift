@@ -3,6 +3,7 @@ import SwiftUI
 struct SettingsView: View {
     @ObservedObject var store: WorkspaceStore
     @State private var capabilitiesJSON = ""
+    @State private var engineVersion = ""
 
     var body: some View {
         NavigationStack {
@@ -38,11 +39,19 @@ struct SettingsView: View {
                 }
 
                 Section(store.L("integrated_engines_section")) {
-                    Text(DylibStudioBridge.engineVersion())
+                    Text(engineVersion.isEmpty ? "Loading native engine..." : engineVersion)
                         .font(.caption.monospaced())
                         .environment(\.layoutDirection, .leftToRight)
                     Button(store.L("inspect_engine_capabilities")) {
-                        capabilitiesJSON = DylibStudioBridge.engineCapabilitiesJSON()
+                        Task {
+                            do {
+                                capabilitiesJSON = try await SerializedNativeWorker.shared.perform {
+                                    DylibStudioBridge.engineCapabilitiesJSON()
+                                }
+                            } catch {
+                                store.lastError = "Engine capability inspection failed: \(error.localizedDescription)"
+                            }
+                        }
                     }
                     if !capabilitiesJSON.isEmpty {
                         Text(capabilitiesJSON)
@@ -58,6 +67,15 @@ struct SettingsView: View {
                 }
             }
             .navigationTitle(store.L("tab_settings"))
+            .task {
+                do {
+                    engineVersion = try await SerializedNativeWorker.shared.perform {
+                        DylibStudioBridge.engineVersion()
+                    }
+                } catch {
+                    store.lastError = "Native engine version could not be loaded: \(error.localizedDescription)"
+                }
+            }
         }
     }
 }
