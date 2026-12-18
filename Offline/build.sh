@@ -1,36 +1,56 @@
-set -eu
+set -euo pipefail
 mkdir -p out
 for dev in /Applications/Xcode_26*.app/Contents/Developer; do
     if [[ -d "$dev" ]]; then export DEVELOPER_DIR="$dev"; fi
 done
 xcodebuild -version
+engine=${STUDIO_ENGINE:-engine}
+(cd "$engine" && shasum -a 256 -c SHA256SUMS)
+cp "$engine/manifest.json" "$engine/revisions.txt" out/
+cp "$engine/SHA256SUMS" out/EngineChecksums
 c++ -std=c++17 -Wall -Wextra -fsanitize=address,undefined Offline/test.cpp -lz -o /tmp/test
 /tmp/test
 for sdk in ${1:-iphoneos iphonesimulator}; do
+  target=arm64-apple-ios17.0
+  slice=ios-arm64
+  platform=iPhoneOS
   if [[ "$sdk" == iphoneos ]]; then
-    xcrun --sdk iphoneos clang -target arm64-apple-ios16.0 -O2 -c Offline/add.c -o /tmp/add.o
+    xcrun --sdk iphoneos clang -target "$target" -O2 -c Offline/add.c -o /tmp/add.o
     c++ -std=c++17 Offline/fixture.cpp -lz -o /tmp/fixture
     /tmp/fixture /tmp/add.o
-  fi
-  arch=arm64
-  target=arm64-apple-ios16.0
-  if [[ "$sdk" == iphonesimulator ]]; then
-    arch=$(uname -m)
-    target=$arch-apple-ios16.0-simulator
+  else
+    target=$target-simulator
+    slice=$slice-simulator
+    platform=iPhoneSimulator
   fi
   app="$sdk/Payload/Studio.app"
   mkdir -p "$app"
+  dir="$engine/DylibStudioCore.xcframework/$slice"
+  lib="$dir/libDylibStudioCore_merged.a"
+  cmp native/include/dylib_studio_core.h "$dir/Headers/dylib_studio_core.h"
+  xcrun lipo "$lib" -verify_arch arm64
+  cp -R ios/Resources/sleigh "$app/"
+  cp "$engine/manifest.json" "$engine/revisions.txt" "$app/"
   sed -e 's/$(EXECUTABLE_NAME)/Studio/g' -e 's/$(PRODUCT_NAME)/Studio/g' -e 's/$(PRODUCT_BUNDLE_IDENTIFIER)/app.dylibstudio.ultimate/g' ios/DylibStudioUltimate/Resources/Info.plist > "$app/Info.plist"
-  plutil -insert MinimumOSVersion -string 16.0 "$app/Info.plist"
+  plutil -insert MinimumOSVersion -string 17.0 "$app/Info.plist"
   plutil -insert UIDeviceFamily -json '[1,2]' "$app/Info.plist"
-  plutil -replace CFBundleVersion -string 2 "$app/Info.plist"
-  plutil -replace CFBundleShortVersionString -string 1.0.1 "$app/Info.plist"
+  plutil -replace CFBundleVersion -string 3 "$app/Info.plist"
+  plutil -replace CFBundleShortVersionString -string 1.1.0 "$app/Info.plist"
   plutil -insert CFBundleDocumentTypes -json '[{"CFBundleTypeName":"Studio file","CFBundleTypeRole":"Viewer","LSHandlerRank":"Alternate","LSItemContentTypes":["public.data"]}]' "$app/Info.plist"
-  flags=(-target "$target" -isysroot "$(xcrun --sdk "$sdk" --show-sdk-path)")
-  xcrun --sdk "$sdk" clang++ "${flags[@]}" -std=c++17 -O2 -c Offline/Engine.cpp -o "$sdk/core.o"
-  xcrun --sdk "$sdk" swiftc -swift-version 5 -parse-as-library -sdk "${flags[3]}" -target "$target" -O -import-objc-header Offline/API.h Offline/*.swift "$sdk/core.o" -lc++ -lz -o "$app/Studio"
+  plutil -insert CFBundleSupportedPlatforms -json "[\"$platform\"]" "$app/Info.plist"
+  plutil -convert binary1 "$app/Info.plist"
+  plutil -lint "$app/Info.plist"
+  root=$(xcrun --sdk "$sdk" --show-sdk-path)
+  xcrun --sdk "$sdk" clang++ -target "$target" -isysroot "$root" -std=c++17 -O2 -c Offline/Engine.cpp -o "$sdk/core.o"
+  xcrun --sdk "$sdk" swiftc -swift-version 5 -parse-as-library -sdk "$root" -target "$target" -O -import-objc-header Offline/API.h Offline/*.swift "$sdk/core.o" "$lib" -lc++ -lsqlite3 -lz -lbz2 -liconv -framework Accelerate -framework Metal -framework MetalKit -framework Foundation -framework Vision -framework LocalAuthentication -framework Security -framework CoreML -o "$app/Studio"
+  xcrun otool -L "$app/Studio"
+  xcrun nm "$app/Studio" > "$sdk/symbols.txt"
+  for symbol in _ds_session_decompile_function_json _ds_assemble_arm64_json _ds_llm_load_model_json _ds_macho_analyze_json; do
+    grep " $symbol$" "$sdk/symbols.txt"
+  done
   if [[ "$sdk" == iphoneos ]]; then
-    (cd iphoneos && zip -qr ../out/DylibStudioUltimate-unsigned.ipa Payload)
+    (cd iphoneos && zip -qr ../out/DylibStudioUltimate.ipa Payload)
+    unzip -tq out/DylibStudioUltimate.ipa
   else
     codesign -s - --force "$app"
     id=$(xcrun simctl list devices available -j | python3 -c 'import json,sys;print(next(d["udid"] for k,v in reversed(sorted(json.load(sys.stdin)["devices"].items())) if "iOS" in k for d in v if "iPhone" in d["name"]))')
@@ -38,14 +58,26 @@ for sdk in ${1:-iphoneos iphonesimulator}; do
     xcrun simctl install "$id" "$app"
     dir=$(xcrun simctl get_app_container "$id" app.dylibstudio.ultimate data)
     mkdir -p "$dir/tmp"
-    xcrun --sdk iphoneos clang -dynamiclib -target arm64-apple-ios16.0 Offline/Menu.c -o "$dir/tmp/Example.dylib"
-    xcrun --sdk iphoneos clang -dynamiclib -target arm64e-apple-ios16.0 Offline/Menu.c -o "$dir/tmp/ExampleE.dylib"
-    xcrun simctl launch "$id" app.dylibstudio.ultimate --self-test
-    dir=$(xcrun simctl get_app_container "$id" app.dylibstudio.ultimate data)
-    for i in {1..30}; do
-      if [[ -f "$dir/Documents/pass" ]]; then cat "$dir/Documents/pass"; exit 0; fi
+    xcrun --sdk iphoneos clang -dynamiclib -target arm64-apple-ios17.0 Offline/Menu.c -o "$dir/tmp/Example.dylib"
+    xcrun --sdk iphoneos clang -dynamiclib -target arm64e-apple-ios17.0 Offline/Menu.c -o "$dir/tmp/ExampleE.dylib"
+    python3 - "$dir/tmp" <<'PY'
+import sys,zipfile,pathlib
+root=pathlib.Path(sys.argv[1])
+with zipfile.ZipFile(root/'Package.ipa','w',8) as z:
+    z.write(root/'Example.dylib','Payload/Fixture.app/Example.dylib')
+    z.writestr('Payload/Fixture.app/menu.json',b'{"title":"Settings"}')
+PY
+    xcrun simctl launch --stdout="$dir/tmp/console.log" --stderr="$dir/tmp/stderr.log" "$id" app.dylibstudio.ultimate --self-test
+    for i in {1..120}; do
+      if [[ -f "$dir/Documents/engine-pass" ]]; then
+        cat "$dir/Documents/pass" "$dir/Documents/engine-pass"
+        cp "$dir/Documents/"Recovery-*.zip out/
+        exit 0
+      fi
+      if [[ -f "$dir/Documents/engine-fail" ]]; then break; fi
       sleep 1
     done
+    tail -60 "$dir/Documents/engine-"* "$dir/tmp/"*.log || true
     exit 1
   fi
 done

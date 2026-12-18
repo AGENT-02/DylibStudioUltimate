@@ -1,29 +1,52 @@
-name: iOS integration preflight
-on: push
+name: Application Builder • iPhone IPA
+on:
+  workflow_dispatch:
+  push:
+    paths: ["Offline/**", ".github/workflows/ios-build.yml", "ios/Resources/**"]
 permissions:
   contents: read
+  actions: read
 jobs:
-  interfaces:
+  native:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - run: |
-          set -eu
-          for dev in /Applications/Xcode_26*.app/Contents/Developer; do
-            if [[ -d "$dev" ]]; then export DEVELOPER_DIR="$dev"; fi
-          done
-          xcrun --sdk iphonesimulator swiftc -typecheck -swift-version 5 -parse-as-library -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" -target arm64-apple-ios17.0-simulator -import-objc-header Offline/API.h Offline/*.swift
-      - run: |
-          set -eu
-          python3 - <<'PY'
-          import zipfile
-          with zipfile.ZipFile('/tmp/suite.zip','w',8) as z:
-              z.writestr('Payload/Example.app/title','Menu')
-              z.writestr('Payload/Example.app/other','second file')
-          PY
-          clang++ -std=c++17 -c Offline/Engine.cpp -o /tmp/e.o
-          swiftc -parse-as-library -import-objc-header Offline/API.h Offline/{Edits,Archive,Checks/PackageTest}.swift /tmp/e.o -lc++ -lz -o /tmp/check
-          /tmp/check
-          unzip -t /tmp/output.zip
+      - name: Verify precompiled StudioCore from Engine Builder
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          source Offline/engine.lock
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact/zip" > StudioCore.zip
+          echo "$sha256  StudioCore.zip" | shasum -a 256 -c -
+          unzip -q StudioCore.zip -d engine
+      - name: Link ARM64 iPhone app and package IPA
+        run: |
+          set -eo pipefail
+          mkdir out
+          git archive --format=zip HEAD > out/Source.zip
+          bash Offline/build.sh iphoneos 2>&1 | tee out/results.txt
+      - name: Upload device IPA
+        uses: actions/upload-artifact@v6
+        with:
+          name: DylibStudioUltimate-IPA
+          path: out/DylibStudioUltimate.ipa
+          compression-level: 0
+          if-no-files-found: error
+      - name: Simulator validation
+        timeout-minutes: 16
+        run: |
+          set -eo pipefail
+          bash Offline/build.sh iphonesimulator 2>&1 | tee -a out/results.txt
+      - if: always()
+        run: |
+          cd out && shasum -a 256 * > ../sums && mv ../sums SHA256SUMS
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: Source-and-results
+          path: |
+            out
+            !out/*.ipa
