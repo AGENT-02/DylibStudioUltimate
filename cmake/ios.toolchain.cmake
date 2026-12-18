@@ -6,6 +6,9 @@
 set(CMAKE_SYSTEM_NAME iOS)
 set(IOS TRUE)
 
+# Keep SDK selection and deployment target in nested try_compile checks (e.g. FindBLAS).
+list(APPEND CMAKE_TRY_COMPILE_PLATFORM_VARIABLES IOS_PLATFORM IOS_DEPLOYMENT_TARGET)
+
 if(NOT DEFINED IOS_PLATFORM)
   set(IOS_PLATFORM "OS64")
 endif()
