@@ -96,6 +96,7 @@ struct Report {
     init() {
         if CommandLine.arguments.contains("--self-test") {
             do {
+                try importTest()
                 try cipherTest()
                 try imageTest()
                 let zip = try Archive(Data(base64Encoded:"UEsDBBQAAAAIAG6Fkl2DFtyMAwAAAAEAAAAKAAAALi4vb3V0c2lkZasAAFBLAwQUAAAACABuhZJdQ7+mowQAAAACAAAAGgAAAFBheWxvYWQvVGVzdC5hcHAvbWVudS5qc29uq64FAFBLAQIUAxQAAAAIAG6Fkl2DFtyMAwAAAAEAAAAKAAAAAAAAAAAAAACAAQAAAAAuLi9vdXRzaWRlUEsBAhQDFAAAAAgAboWSXUO/pqMEAAAAAgAAABoAAAAAAAAAAAAAAIABKwAAAFBheWxvYWQvVGVzdC5hcHAvbWVudS5qc29uUEsFBgAAAAACAAIAgAAAAGcAAAAAAA==")!)
@@ -109,7 +110,7 @@ struct Report {
                 let edited = try save(Data("{}".utf8),original:copy)
                 guard try Report(copy).digest == hash(d), try Report(edited).editable == "{}",
                       (try? save(Data("{".utf8),original:copy)) == nil else { return }
-                try Data("PASS: AES and ChaCha round trips and tamper rejection, ZIP traversal filtering and inflate, PNG replacement, coordinated import, Arabic JSON, verified export, invalid edit rejected\n".utf8).write(to:docs.appendingPathComponent("pass"))
+                try Data("PASS: picker delegate, dylib copy and analysis, partial error, AES and ChaCha round trips and tamper rejection, ZIP traversal filtering and inflate, PNG replacement, coordinated import, Arabic JSON, verified export, invalid edit rejected\n".utf8).write(to:docs.appendingPathComponent("pass"))
             } catch { print(error) }
         }
     }
@@ -118,8 +119,8 @@ struct Report {
 struct Home: View {
     @AppStorage("arabic") var ar = Locale.preferredLanguages.first?.hasPrefix("ar") == true
     @AppStorage("level") var level = 0
-    @State var picker = false
-    @State var folder = false
+    @State var picker: ImportMode?
+    @State var status = ""
     @State var busy = false
     @State var message = ""
     @State var items = [URL]()
@@ -141,11 +142,43 @@ struct Home: View {
                 let result = try await Task.detached(priority:.userInitiated) {try action()}.value
                 busy = false
                 then(result)
-            } catch {busy = false; message = error.localizedDescription}
+            } catch {busy = false; message = error.localizedDescription; status = message}
+        }
+    }
+    func receive(_ urls: [URL]?) {
+        picker = nil
+        guard let urls else {return}
+        guard !urls.isEmpty else {
+            status = l("Files returned no selection. Try copying to the Dylib Studio folder.", "لم يتم تحديد ملف. انسخه إلى مجلد التطبيق.")
+            return
+        }
+        search = ""
+        status = l("Importing ","جارٍ استيراد ") + urls[0].lastPathComponent
+        work({ ImportedFiles(urls) }) { result in
+            let incoming = Set(result.added)
+            items.removeAll { incoming.contains($0) }
+            items.insert(contentsOf:result.added,at:0)
+            message = result.failures.joined(separator:"\n")
+            if let first = result.added.first {
+                open(first)
+            } else {
+                status = result.failures.first ?? l("Folder contains no files","المجلد فارغ")
+            }
+        }
+    }
+    func refresh() {
+        guard !busy else {return}
+        work({try files(docs)}) { found in
+            let known = Set(found)
+            items = items.filter {known.contains($0)}
+            let current = Set(items)
+            items.insert(contentsOf:found.filter {!current.contains($0)},at:0)
         }
     }
     func open(_ url: URL, at position:Int? = nil) {
+        status = l("Reading ","جارٍ فتح ") + url.lastPathComponent
         work({try Report(url)}) { value in
+            status = l("Opened ","تم فتح ") + url.lastPathComponent
             matches = [:]; ocr = ""; report = value
             draft = value.editable ?? ""
             if let position {index = position} else {versions = [url];index = 0}
@@ -171,13 +204,20 @@ struct Home: View {
                         Text(l("Developer","مطور")).tag(1)
                         Text(l("Expert","خبير")).tag(2)
                     }.pickerStyle(.segmented)
-                    Button {folder = false;picker = true} label: {
-                        Label(l("Import files","استيراد ملفات"), systemImage:"doc.badge.plus")
+                    Button {picker = .single} label: {
+                        Label(l("Open one file","فتح ملف واحد"), systemImage:"doc.badge.plus")
                     }
-                    Button {folder = true;picker = true} label: {
+                    Button {picker = .batch} label: {
+                        Label(l("Import multiple files","استيراد عدة ملفات"),systemImage:"doc.on.doc")
+                    }
+                    Button {picker = .folder} label: {
                         Label(l("Import folder","استيراد مجلد"),systemImage:"folder.badge.plus")
                     }
+                    Button {search = "";refresh()} label: {
+                        Label(l("Refresh local files","تحديث الملفات المحلية"),systemImage:"arrow.clockwise")
+                    }
                     if busy {ProgressView()}
+                    if !status.isEmpty {Text(status).font(.callout).textSelection(.enabled)}
                 }
                 if let r = report { details(r) }
                 Section(l("Local files","الملفات المحلية")) {
@@ -195,23 +235,10 @@ struct Home: View {
             .searchable(text:$search,prompt:l("Find a file","بحث عن ملف"))
             .navigationTitle(l("Workspace","مساحة العمل"))
             .toolbar { Button(ar ? "English" : "العربية") {ar.toggle()} }
-            .onAppear {work({try files(docs)}) {items = $0}}
-            .fileImporter(isPresented:$picker,allowedContentTypes:folder ? [.folder] : [.item,.data],allowsMultipleSelection:true) { result in
-                do {
-                    let urls = try result.get()
-                    work({
-                        var added = [URL](), errors = [String]()
-                        for url in urls {
-                            do {added += try files(coordinatedCopy(url))}
-                            catch {errors.append(url.lastPathComponent+" • "+error.localizedDescription)}
-                        }
-                        return (added,errors)
-                    }) { pair in
-                        items.insert(contentsOf:pair.0,at:0)
-                        message = pair.1.joined(separator:"\n")
-                        if let first = pair.0.first {open(first)}
-                    }
-                } catch {message = error.localizedDescription}
+            .onAppear { if items.isEmpty {refresh()} }
+            .onOpenURL { url in receive([url]) }
+            .sheet(item:$picker) { mode in
+                DocumentPicker(mode:mode,finish:receive).ignoresSafeArea()
             }
             .alert(l("Workspace error","خطأ"),isPresented:Binding(get:{!message.isEmpty},set:{if !$0 {message=""}})) {
                 Button(l("Close","إغلاق")) {message=""}

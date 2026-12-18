@@ -6,7 +6,7 @@ The unsigned Payload bundle needs signing before installation. Review the releva
 
 ## Workflow
 
-Use Import files for individual binaries or multiple assets. Use Import folder for accessible framework directories. Allow the provider to finish copying. Search the local list to reopen a copy. For IPA or ZIP, browse members and select one to save a separate file. For PNG/JPEG, choose a replacement with matching pixel dimensions and confirm its preview. Share current copy exports the selected individual version. Changes to extracted files do not modify their parent archive.
+Tap Open one file for a single binary. Tap the file directly. For batch selection use Import multiple files. Alternatively copy files to On My iPhone → Dylib Studio and tap Refresh local files. Use Import folder for accessible framework directories. Allow the provider to finish copying. Search the local list to reopen a copy. For IPA or ZIP, browse members and select one to save a separate file. For PNG/JPEG, choose a replacement with matching pixel dimensions and confirm its preview. Share current copy exports the selected individual version. Changes to extracted files do not modify their parent archive.
 
 ## Implementation matrix
 
