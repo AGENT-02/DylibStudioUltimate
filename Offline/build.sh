@@ -1,9 +1,9 @@
 set -eu
 mkdir -p out
 xcodebuild -version
-c++ -std=c++17 -Wall -Wextra -fsanitize=address,undefined Offline/test.cpp -o /tmp/test
+c++ -std=c++17 -Wall -Wextra -fsanitize=address,undefined Offline/test.cpp -lz -o /tmp/test
 /tmp/test
-for sdk in iphoneos iphonesimulator; do
+for sdk in ${1:-iphoneos iphonesimulator}; do
   arch=arm64
   target=arm64-apple-ios16.0
   if [[ "$sdk" == iphonesimulator ]]; then
@@ -17,7 +17,7 @@ for sdk in iphoneos iphonesimulator; do
   plutil -insert UIDeviceFamily -json '[1,2]' "$app/Info.plist"
   flags=(-target "$target" -isysroot "$(xcrun --sdk "$sdk" --show-sdk-path)")
   xcrun clang++ "${flags[@]}" -std=c++17 -O2 -c Offline/Engine.cpp -o "$sdk/core.o"
-  xcrun swiftc -swift-version 5 -parse-as-library -sdk "${flags[3]}" -target "$target" -O -import-objc-header Offline/API.h Offline/*.swift "$sdk/core.o" -lc++ -o "$app/Studio"
+  xcrun swiftc -swift-version 5 -parse-as-library -sdk "${flags[3]}" -target "$target" -Onone -import-objc-header Offline/API.h Offline/*.swift "$sdk/core.o" -lc++ -lz -o "$app/Studio"
   if [[ "$sdk" == iphoneos ]]; then
     (cd iphoneos && zip -qr ../out/DylibStudioUltimate-unsigned.ipa Payload)
   else

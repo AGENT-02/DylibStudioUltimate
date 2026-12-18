@@ -137,3 +137,23 @@ const char *inspectBytes(const uint8_t *p,size_t n){
     result=out.str();
     return result.c_str();
 }
+
+#include <zlib.h>
+int unpackEntry(const uint8_t *src,unsigned n,uint8_t *dst,unsigned size,unsigned method,unsigned crc){
+    if(!size || size>64*1024*1024 || !n) return 0;
+    if(method==0){
+        if(n!=size) return 0;
+        memcpy(dst,src,size);
+    }else if(method==8){
+        z_stream stream{};
+        stream.next_in=const_cast<Bytef*>(src);
+        stream.avail_in=n;
+        stream.next_out=dst;
+        stream.avail_out=size;
+        if(inflateInit2(&stream,-MAX_WBITS)!=Z_OK) return 0;
+        int status=inflate(&stream,Z_FINISH);
+        inflateEnd(&stream);
+        if(status!=Z_STREAM_END || stream.total_out!=size || stream.total_in!=n) return 0;
+    }else return 0;
+    return crc32(0,dst,size)==crc;
+}

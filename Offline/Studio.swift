@@ -11,6 +11,10 @@ func hash(_ data: Data) -> String {
 func coordinatedCopy(_ source: URL) throws -> URL {
     let granted = source.startAccessingSecurityScopedResource()
     defer { if granted { source.stopAccessingSecurityScopedResource() } }
+    let path = source.resolvingSymlinksInPath().standardizedFileURL.path
+    guard !docs.resolvingSymlinksInPath().path.hasPrefix(path+"/"), path != docs.resolvingSymlinksInPath().path else {
+        throw CocoaError(.fileReadNoPermission)
+    }
     let folder = docs.appendingPathComponent(UUID().uuidString)
     try fm.createDirectory(at: folder, withIntermediateDirectories: true)
     let dest = folder.appendingPathComponent(source.lastPathComponent)
@@ -62,19 +66,27 @@ struct Report {
     let digest: String
     let analysis: String
     let hex: String
+    let archive: Archive?
     let picture: Picture?
     let editable: String?
     init(_ file: URL) throws {
         let data = try Data(contentsOf:file,options:.mappedIfSafe)
+        if ["ipa","zip"].contains(file.pathExtension.lowercased()) {
+            archive = try Archive(data)
+        } else {archive = nil}
         picture = try? Picture(file)
         url = file
         digest = hash(data)
         analysis = data.withUnsafeBytes { raw in
             String(cString:inspectBytes(raw.bindMemory(to:UInt8.self).baseAddress,raw.count))
         }
-        hex = stride(from:0,to:min(data.count,4096),by:16).map { offset in
-            String(format:"%08x  ",offset) + data[offset..<min(offset+16,data.count)].map { String(format:"%02x",$0) }.joined(separator:" ")
-        }.joined(separator:"\n")
+        var lines = [String]()
+        for offset in stride(from:0,to:min(data.count,4096),by:16) {
+            let row = data[offset..<min(offset+16,data.count)]
+            let bytes = row.map { String(format:"%02x",$0) }
+            lines.append(String(format:"%08x  ",offset) + bytes.joined(separator:" "))
+        }
+        hex = lines.joined(separator:"\n")
         if data.count <= 2_000_000, (try? validate(data,ext:file.pathExtension)) != nil {
             editable = String(data:data,encoding:.utf8)
         } else { editable = nil }
@@ -85,6 +97,10 @@ struct Report {
         if CommandLine.arguments.contains("--self-test") {
             do {
                 try imageTest()
+                let zip = try Archive(Data(base64Encoded:"UEsDBBQAAAAIAG6Fkl2DFtyMAwAAAAEAAAAKAAAALi4vb3V0c2lkZasAAFBLAwQUAAAACABuhZJdQ7+mowQAAAACAAAAGgAAAFBheWxvYWQvVGVzdC5hcHAvbWVudS5qc29uq64FAFBLAQIUAxQAAAAIAG6Fkl2DFtyMAwAAAAEAAAAKAAAAAAAAAAAAAACAAQAAAAAuLi9vdXRzaWRlUEsBAhQDFAAAAAgAboWSXUO/pqMEAAAAAgAAABoAAAAAAAAAAAAAAIABKwAAAFBheWxvYWQvVGVzdC5hcHAvbWVudS5qc29uUEsFBgAAAAACAAIAgAAAAGcAAAAAAA==")!)
+                guard zip.entries.count == 1, let member = zip.entries.first else {return}
+                let unpacked = try zip.extract(member)
+                guard try Data(contentsOf:unpacked) == Data("{}".utf8) else {return}
                 let url = fm.temporaryDirectory.appendingPathComponent("menu.json")
                 let d = Data(#"{"menu":"ملف"}"#.utf8)
                 try d.write(to:url)
@@ -92,7 +108,7 @@ struct Report {
                 let edited = try save(Data("{}".utf8),original:copy)
                 guard try Report(copy).digest == hash(d), try Report(edited).editable == "{}",
                       (try? save(Data("{".utf8),original:copy)) == nil else { return }
-                try Data("PASS: PNG replacement, coordinated import, Arabic JSON, verified export, invalid edit rejected\n".utf8).write(to:docs.appendingPathComponent("pass"))
+                try Data("PASS: ZIP traversal filtering and inflate, PNG replacement, coordinated import, Arabic JSON, verified export, invalid edit rejected\n".utf8).write(to:docs.appendingPathComponent("pass"))
             } catch { print(error) }
         }
     }
@@ -256,6 +272,16 @@ struct Home: View {
         }
     }
     @ViewBuilder func details(_ r: Report) -> some View {
+        if let archive = r.archive {
+            NavigationLink(l("Browse extractable members","عرض عناصر الأرشيف") + " (\(archive.entries.count))") {
+                MemberList(entries: archive.entries) { entry in
+                    work({ try archive.extract(entry) }) { url in
+                        items.insert(url,at:0)
+                        open(url)
+                    }
+                }
+            }
+        }
         imageTools(r)
         Section(r.url.lastPathComponent) {
             ShareLink(item:r.url) {Label(l("Share current copy","مشاركة النسخة الحالية"),systemImage:"square.and.arrow.up")}
@@ -286,5 +312,17 @@ struct Home: View {
                     .frame(height:260).environment(\.layoutDirection,.leftToRight)
             }
         }
+    }
+}
+
+struct MemberList: View {
+    @Environment(\.dismiss) var dismiss
+    let entries:[Entry]
+    let select:(Entry)->Void
+    @State private var query = ""
+    var body: some View {
+        List(entries.filter {query.isEmpty || $0.name.localizedCaseInsensitiveContains(query)}) { item in
+            Button(item.name) {dismiss();select(item)}
+        }.searchable(text:$query)
     }
 }

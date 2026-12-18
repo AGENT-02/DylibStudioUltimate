@@ -1,41 +1,28 @@
-# Dylib Studio Ultimate
+# Dylib Studio Ultimate • Native preview
 
-**The Ultimate Intelligent Binary Engineering Suite**
+This branch builds Offline/ with the installed Xcode compiler, Apple SDKs and system zlib. Run `bash Offline/build.sh` from the repository root on a Mac with an installed iPhone simulator. The Actions workflow uses checkout and artifact transport. The compilation and tests require no network, package manager or downloaded engine. The old Xcode project, docs, scripts and native library are historical sources outside this build. Only the existing Info.plist template is reused. Do not run legacy dependency scripts for this edition.
 
-A production-architected, offline-first Mach-O & ARM64/ARM64e reverse engineering suite combining genuine native open-source engines (**Rizin v0.9.1**, **Native Ghidra C++ Decompiler & SLEIGH via rz-ghidra v0.9.0**, **LIEF 1.0.0**, **Capstone 5.0.9**, **Keystone 0.9.2**, **OpenSSL 3.x**, **libsodium**, **SQLite3**, **zlib/zstd/lz4/lzma/libarchive**) behind a stable C ABI (`libdylibstudio_core.a`) and a bilingual (Arabic & English) native SwiftUI/UIKit/Objective-C++ iOS application (`DylibStudioUltimate.xcodeproj`).
+The unsigned Payload bundle needs signing before installation. Review the relevant Actions run for actual test results. Use disposable authorized copies. Imported data and versions are in the app's Documents folder, visible to Files. Removing the app can remove these files.
 
-## Repository Structure
+## Workflow
 
-```
-DylibStudioUltimate/
-├── native/                     # Native C/C++ analysis, decompiler, Mach-O, crypto, diff & workspace library
-│   ├── include/dylib_studio_core.h
-│   ├── src/
-│   │   ├── macho_engine.cpp           # LIEF 1.0.0 + independent Mach-O/FAT/CodeSig cross-validator
-│   │   ├── disasm_engine.cpp          # Capstone 5.0.9 ARM64/ARM64e + Keystone 0.9.2 assembler
-│   │   ├── hybrid_decompiler.cpp      # Rizin v0.9.1 + native Ghidra C++ decompiler (rz-ghidra) + SLEIGH
-│   │   ├── objc_swift_recovery.cpp    # ObjC runtime & Swift 5 metadata + Swift demangler
-│   │   ├── string_hex_engine.cpp      # UTF-8/Arabic safe string editor + LIEF expansion + Hex inspector
-│   │   ├── crypto_encoding_engine.cpp # OpenSSL + libsodium + entropy + bounded recursive decoder
-│   │   ├── diff_crash_source_engine.cpp # Binary diff, smart patch migration, .ips crash & libarchive IPA
-│   │   ├── workspace_ai_engine.cpp    # SQLite3 WAL persistence, universal search & bilingual AI dispatcher
-│   │   └── cli_main.cpp               # Native command-line engine driver
-│   └── CMakeLists.txt
-├── ios/                        # Native iOS Xcode project (SwiftUI + UIKit + Objective-C++ bridge)
-│   ├── DylibStudioUltimate.xcodeproj/
-│   └── DylibStudioUltimate/
-│       ├── Bridge/             # DylibStudioBridge.h / .mm / Bridging-Header.h
-│       ├── Core/               # AppModels, WorkspaceStore, VisionScreenshotAnalyzer, KeychainAndAuthService
-│       ├── Views/              # Workspace, Analyze, DecompilerWorkspace, Editor, AIAssistant, Settings
-│       └── Resources/          # Info.plist, Assets.xcassets (1024x1024 AppIcon), en.lproj, ar.lproj
-├── third_party/                # Genuine pinned upstream repositories (Capstone, Keystone, LIEF, Rizin, rz-ghidra)
-├── tests/                      # ARM64/ARM64e Mach-O fixture builder + automated C++ test suite
-├── benchmarks/                 # Quick/Deep/Maximum & standalone Rizin CLI comparative benchmark harness
-├── scripts/                    # Reproducible download, Linux build, iOS XCFramework build & ESign IPA scripts
-├── cmake/                      # CMake iOS cross-compilation toolchain
-└── docs/                       # Architecture, Dependency Matrix, Implementation Status, Benchmarks, Notices
-```
+Use Import files for individual binaries or multiple assets. Use Import folder for accessible framework directories. Allow the provider to finish copying. Search the local list to reopen a copy. For IPA or ZIP, browse members and select one to save a separate file. For PNG/JPEG, choose a replacement with matching pixel dimensions and confirm its preview. Share current copy exports the selected individual version. Changes to extracted files do not modify their parent archive.
 
-## Quick Start
+## Implementation matrix
 
-See [docs/ESIGN_AND_BUILD_GUIDE.md](docs/ESIGN_AND_BUILD_GUIDE.md) for Linux host verification, macOS XCFramework cross-compilation, and Xcode/ESign IPA packaging.
+| Area | Available | Limits and outstanding work |
+|---|---|---|
+| Build | iOS 16+ arm64 and simulator compile scripts, CI artifact, test log and SHA-256 | Device signing, installation, ESign and iOS 27.0.1 unverified |
+| Import | Files multi-select, security scope, coordinated copies, folder browsing, batch copy | Real iCloud, provider delays and package picker behavior need device testing. No inbox extension |
+| Binary | mappedIfSafe, little-endian Mach-O 64, FAT32 big-endian tables, segment/section ranges, dependency names, first 256 symbols per table | No full validator, entitlement decoding, signature verification, relocation, fixup, export, function start or pointer decoding. Linkedit locations only |
+| Language | Raw names | No Objective-C or Swift metadata recovery, demangling, type reconstruction |
+| Analysis | First 2048 text instructions across slices, ADD immediate register expression, B/BL target, NOP, RET, RETAB, PACIASP. Other words explicitly unresolved | No function recovery, SSA, CFG, call graph, data flow, symbolic reasoning, high-level decompiler, analysis depth selection or semantic benchmark |
+| Crypto | File entropy and SHA-256 | No crypto recognition, recursive decoding, keyed operations, deobfuscation or reports |
+| Archives | ZIP32 and IPA searchable entries, stored/deflate to 64 MiB each with CRC | No encrypted members, ZIP64, full extraction, package rebuilding, gzip or other codecs |
+| Editing | UTF-8 JSON, XML property lists and strings up to 2 MB, parser checks, new copies and hash verification. Hex preview up to 4 KiB | No binary writes, assembly, CFString relocation, general XML, UTF-16, visual customization or semantic validation |
+| Vision | Local text recognition, feature print distances on up to 50 candidates, same-size single-frame upright PNG/JPEG replacement up to 16 MP | Manual selection. No automatic screenshot grounding, perceptual hashing, metadata preservation or package updates |
+| AI | Deterministic tools only | No Foundation Models integration, natural language assistant or tool calling |
+| Source export | None | No recovered project, function manifests, buildability checks or migration |
+| Workspace | Documents, session undo/redo for saved versions until another file is opened, Files sharing | No SQLite, backup service, crash matching, diff, semantic search, Face ID, cancellation, resume or persistent history links |
+| Interface | Three detail levels, system light/dark, purple tint, English and Arabic controls, RTL and LTR inspection, save feedback | Some diagnostics English only. No custom Liquid Glass, syntax editor, or verified layout matrix |
+| Testing | C++ sanitizer suite and simulator self-test in build script | No physical device, model, OCR accuracy, provider UI or end-to-end signing tests |
