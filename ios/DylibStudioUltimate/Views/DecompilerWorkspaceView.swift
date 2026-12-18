@@ -5,6 +5,8 @@ struct DecompilerWorkspaceView: View {
     let function: BinaryFunctionItem
     @State private var viewMode: DecompilerViewMode = .beginner
     @State private var deobfuscationReport: String = ""
+    @State private var cfgOutput = ""
+    @State private var isRunningNativeTool = false
 
     private var availableModes: [DecompilerViewMode] {
         switch store.mode {
@@ -47,15 +49,21 @@ struct DecompilerWorkspaceView: View {
                         .foregroundStyle(.secondary)
                     Spacer()
                     Button("Z3") {
-                        deobfuscationReport = store.bridge.z3AnalyzeFunction(atVA: function.offset)
-                        viewMode = .validation
+                        let nativeBridge = store.bridge
+                        runNativeTool(named: "Z3 analysis") {
+                            nativeBridge.z3AnalyzeFunction(atVA: function.offset)
+                        }
                     }
                     .font(.caption2.weight(.semibold))
+                    .disabled(isRunningNativeTool)
                     Button(store.L("deobfuscate_btn")) {
-                        deobfuscationReport = store.bridge.deobfuscateFunction(atVA: function.offset)
-                        viewMode = .validation
+                        let nativeBridge = store.bridge
+                        runNativeTool(named: "Deobfuscation") {
+                            nativeBridge.deobfuscateFunction(atVA: function.offset)
+                        }
                     }
                     .font(.caption2)
+                    .disabled(isRunningNativeTool)
                 }
                 .padding(.horizontal)
                 .padding(.bottom, 6)
@@ -116,6 +124,37 @@ struct DecompilerWorkspaceView: View {
             viewMode = (store.mode == .beginner) ? .beginner : .cPseudocode
             store.decompile(function)
         }
+        .onChange(of: viewMode) { _, mode in
+            if mode == .cfg { loadControlFlowGraph() }
+        }
+    }
+
+    private func runNativeTool(named name: String, operation: @escaping () -> String) {
+        isRunningNativeTool = true
+        Task {
+            do {
+                deobfuscationReport = try await SerializedNativeWorker.shared.perform(operation)
+                viewMode = .validation
+            } catch {
+                store.lastError = "\(name) failed: \(error.localizedDescription)"
+            }
+            isRunningNativeTool = false
+        }
+    }
+
+    private func loadControlFlowGraph() {
+        isRunningNativeTool = true
+        let nativeBridge = store.bridge
+        Task {
+            do {
+                cfgOutput = try await SerializedNativeWorker.shared.perform {
+                    nativeBridge.cfgForFunction(atVA: function.offset)
+                }
+            } catch {
+                store.lastError = "Control-flow graph failed: \(error.localizedDescription)"
+            }
+            isRunningNativeTool = false
+        }
     }
 
     private func contentForMode(_ dec: DecompilationResult) -> String {
@@ -127,7 +166,7 @@ struct DecompilerWorkspaceView: View {
         case .arm64: return dec.arm64Asm
         case .sleighPCode: return dec.sleighPCode
         case .irEsil: return dec.irEsil
-        case .cfg: return store.bridge.cfgForFunction(atVA: function.offset)
+        case .cfg: return cfgOutput
         default: return dec.cPseudocode
         }
     }

@@ -2,6 +2,35 @@ import XCTest
 @testable import DylibStudioUltimate
 
 final class DylibStudioUltimateTests: XCTestCase {
+    func testImportDetectionAcceptsExtensionlessMachOAndArchiveFormats() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("DylibStudioImportTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let extensionlessMachO = directory.appendingPathComponent("executable")
+        try Data([0xCF, 0xFA, 0xED, 0xFE]).write(to: extensionlessMachO)
+        XCTAssertEqual(try BinaryImportService.detectFileType(at: extensionlessMachO), .macho)
+
+        let ipa = directory.appendingPathComponent("application.ipa")
+        try Data([0x00]).write(to: ipa)
+        XCTAssertEqual(try BinaryImportService.detectFileType(at: ipa), .archive)
+
+        let zip = directory.appendingPathComponent("archive.zip")
+        try Data([0x00]).write(to: zip)
+        XCTAssertEqual(try BinaryImportService.detectFileType(at: zip), .archive)
+
+        XCTAssertEqual(try BinaryImportService.detectFileType(at: directory), .folder)
+    }
+
+    func testImportDetectionRejectsUnrecognizedFiles() throws {
+        let invalidFile = FileManager.default.temporaryDirectory
+            .appendingPathComponent("invalid-\(UUID().uuidString).txt")
+        try Data("not a binary".utf8).write(to: invalidFile)
+        defer { try? FileManager.default.removeItem(at: invalidFile) }
+        XCTAssertThrowsError(try BinaryImportService.detectFileType(at: invalidFile))
+    }
+
     func testEngineCapabilitiesAndOfflineZeroJIT() throws {
         let capStr = DylibStudioBridge.engineCapabilitiesJSON()
         let data = try XCTUnwrap(capStr.data(using: .utf8))

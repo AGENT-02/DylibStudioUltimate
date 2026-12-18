@@ -6,6 +6,12 @@ on:
   pull_request:
     branches: [ main, master ]
   workflow_dispatch:
+    inputs:
+      run_ui_tests:
+        description: Run the document-picker UI regression tests (slower)
+        required: false
+        default: false
+        type: boolean
 
 concurrency:
   group: ios-build-${{ github.ref }}
@@ -15,13 +21,21 @@ jobs:
   build-ios-and-ipa:
     name: Build Native iOS XCFramework, Simulator Tests & Unsigned IPA
     runs-on: macos-15-intel
-    timeout-minutes: 120
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Select Xcode & install build toolchain
+      - name: Restore compiled iOS native dependencies and XCFramework
+        id: native-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ios/Frameworks/DylibStudioCore.xcframework
+          key: ios-native-v3-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('native/**', 'scripts/download_deps.sh', 'scripts/build_ios_all.sh', 'cmake/ios.toolchain.cmake') }}
+
+      - name: Select Xcode & install native build toolchain
+        if: steps.native-cache.outputs.cache-hit != 'true'
         env:
           HOMEBREW_NO_AUTO_UPDATE: "1"
           HOMEBREW_NO_INSTALL_CLEANUP: "1"
@@ -47,33 +61,39 @@ jobs:
             brew install $MISSING
           fi
 
-          # Download prebuilt XcodeGen release binary in ~2s instead of compiling from Swift source
+          cmake --version && ninja --version && meson --version
+
+      - name: Install XcodeGen
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+        run: |
+          set -eo pipefail
+          xcodebuild -version
           if ! command -v xcodegen >/dev/null 2>&1; then
             curl -sL "https://github.com/yonaskolb/XcodeGen/releases/download/2.42.0/xcodegen.zip" -o /tmp/xcodegen.zip
             unzip -qo /tmp/xcodegen.zip -d /tmp/xcodegen_bin
             chmod +x /tmp/xcodegen_bin/xcodegen/bin/xcodegen
             sudo ln -sf /tmp/xcodegen_bin/xcodegen/bin/xcodegen /usr/local/bin/xcodegen
           fi
-          cmake --version && ninja --version && meson --version && xcodegen --version
-
-      - name: Restore compiled iOS native dependencies cache
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            build/ios
-          key: ios-native-deps-v2-${{ hashFiles('scripts/download_deps.sh', 'scripts/build_ios_all.sh', 'cmake/ios.toolchain.cmake') }}
-          restore-keys: |
-            ios-native-deps-v2-
+          xcodegen --version
 
       - name: Download pinned upstream native dependencies
+        if: steps.native-cache.outputs.cache-hit != 'true'
         run: |
           chmod +x scripts/*.sh
           ./scripts/download_deps.sh
 
       - name: Cross-compile all native engines & build DylibStudioCore.xcframework (OS64 + SIMULATORARM64)
+        id: native-build
+        if: steps.native-cache.outputs.cache-hit != 'true'
         run: |
           set -eo pipefail
           ./scripts/build_ios_all.sh 2>&1 | tee build_native_ios.log
+
+      - name: Verify cached DylibStudioCore.xcframework
+        if: steps.native-cache.outputs.cache-hit == 'true'
+        run: test -d ios/Frameworks/DylibStudioCore.xcframework
 
       - name: Generate Xcode project with XCFramework & SLEIGH specs
         run: |
@@ -81,7 +101,7 @@ jobs:
           cd ios
           xcodegen generate --spec project.yml
 
-      - name: Build & Run XCTest Suite on iOS Simulator
+      - name: Build XCTest targets & run unit tests on iOS Simulator
         run: |
           set -eo pipefail
           SIM_ID=$(xcrun simctl list devices available -j | python3 -c '
@@ -94,14 +114,60 @@ jobs:
                           print(dev["udid"]); sys.exit(0)
           ')
           echo "Using iOS Simulator UDID: $SIM_ID"
-          xcodebuild test \
+          SIM_ARCH="$(uname -m)"
+          if [[ "$SIM_ARCH" != "arm64" ]]; then SIM_ARCH="x86_64"; fi
+          echo "Using iOS Simulator architecture: $SIM_ARCH"
+          DERIVED_DATA_PATH="$RUNNER_TEMP/DylibStudioUltimateDerivedData"
+          xcodebuild build-for-testing \
             -project ios/DylibStudioUltimate.xcodeproj \
             -scheme DylibStudioUltimate \
             -destination "platform=iOS Simulator,id=$SIM_ID" \
-            -resultBundlePath dist/SimulatorTests.xcresult \
+            -derivedDataPath "$DERIVED_DATA_PATH" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
+            ENABLE_TESTABILITY=YES \
+            ARCHS="$SIM_ARCH" \
+            2>&1 | tee simulator_build_for_testing.log
+          xcodebuild test-without-building \
+            -project ios/DylibStudioUltimate.xcodeproj \
+            -scheme DylibStudioUltimate \
+            -destination "platform=iOS Simulator,id=$SIM_ID" \
+            -derivedDataPath "$DERIVED_DATA_PATH" \
+            -resultBundlePath dist/SimulatorTests.xcresult \
+            -only-testing:DylibStudioUltimateTests \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            ENABLE_TESTABILITY=YES \
+            ARCHS="$SIM_ARCH" \
             2>&1 | tee simulator_tests.log
+
+      - name: Run document-picker UI regression tests (opt-in)
+        if: github.event_name == 'workflow_dispatch' && inputs.run_ui_tests
+        run: |
+          set -eo pipefail
+          SIM_ID=$(xcrun simctl list devices available -j | python3 -c '
+          import sys, json
+          d = json.load(sys.stdin)["devices"]
+          for rt, devs in sorted(d.items(), reverse=True):
+              if "iOS" in rt:
+                  for dev in devs:
+                      if "iPhone" in dev["name"] and dev.get("isAvailable"):
+                          print(dev["udid"]); sys.exit(0)
+          ')
+          SIM_ARCH="$(uname -m)"
+          if [[ "$SIM_ARCH" != "arm64" ]]; then SIM_ARCH="x86_64"; fi
+          xcodebuild test-without-building \
+            -project ios/DylibStudioUltimate.xcodeproj \
+            -scheme DylibStudioUltimate \
+            -destination "platform=iOS Simulator,id=$SIM_ID" \
+            -derivedDataPath "$RUNNER_TEMP/DylibStudioUltimateDerivedData" \
+            -resultBundlePath dist/DocumentImportUITests.xcresult \
+            -only-testing:DylibStudioUltimateUITests \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            ENABLE_TESTABILITY=YES \
+            ARCHS="$SIM_ARCH" \
+            2>&1 | tee document_import_ui_tests.log
 
       - name: Archive ARM64 Release & Package Unsigned IPA for ESign
         run: |
@@ -127,28 +193,27 @@ jobs:
           rm -rf dist/Payload
           ls -lh dist/DylibStudioUltimate-unsigned.ipa
 
-      - name: Package Source Snapshot
-        run: |
-          zip -qr dist/DylibStudioUltimate-source.zip native ios scripts cmake docs README.md .github
-
-      - name: Save compiled iOS native dependencies cache
-        if: always()
+      - name: Save compiled iOS native dependencies and XCFramework cache
+        if: steps.native-build.outcome == 'success' && steps.native-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: |
-            build/ios
-          key: ios-native-deps-v2-${{ hashFiles('scripts/download_deps.sh', 'scripts/build_ios_all.sh', 'cmake/ios.toolchain.cmake') }}-${{ github.run_id }}
+            ios/Frameworks/DylibStudioCore.xcframework
+          key: ios-native-v3-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('native/**', 'scripts/download_deps.sh', 'scripts/build_ios_all.sh', 'cmake/ios.toolchain.cmake') }}
 
-      - name: Upload Unsigned IPA, Source Code, Simulator Test Results & Build Logs
+      - name: Upload Unsigned IPA, Simulator Test Results & Build Logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: DylibStudioUltimate-iOS-Artifacts
           path: |
             dist/DylibStudioUltimate-unsigned.ipa
-            dist/DylibStudioUltimate-source.zip
             dist/SimulatorTests.xcresult
+            dist/DocumentImportUITests.xcresult
             build_native_ios.log
+            simulator_build_for_testing.log
             simulator_tests.log
+            document_import_ui_tests.log
             ios_archive.log
           retention-days: 30
+          if-no-files-found: ignore

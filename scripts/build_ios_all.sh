@@ -241,8 +241,11 @@ for PLATFORM in OS64 "$SIM_PLATFORM"; do
   # 7. llama.cpp (Metal GPU + Accelerate on OS64; Accelerate CPU on Simulator)
   if [[ ! -f "$PREFIX/lib/libllama.a" ]]; then
     LLAMA_METAL_FLAG="ON"
+    LLAMA_BLAS_FLAG="ON"
     if [[ "$PLATFORM" != "OS64" ]]; then LLAMA_METAL_FLAG="OFF"; fi
+    if [[ "$PLATFORM" == "SIMULATOR64" ]]; then LLAMA_BLAS_FLAG="OFF"; fi
     rm -rf "$ROOT/build/ios/$PLATFORM/llama.cpp"
+    # ggml-cpu uses Accelerate directly; ggml-blas's probe fails for the Intel simulator target.
     cmake -S "$ROOT/third_party/llama.cpp" -B "$ROOT/build/ios/$PLATFORM/llama.cpp" -G Ninja \
       -DCMAKE_MAKE_PROGRAM="$NINJA_BIN" -DCMAKE_IGNORE_PREFIX_PATH="/usr/local;/opt/homebrew" \
       -DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN" -DIOS_PLATFORM="$PLATFORM" \
@@ -251,7 +254,7 @@ for PLATFORM in OS64 "$SIM_PLATFORM"; do
       -DLLAMA_BUILD_COMMON=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF \
       -DLLAMA_BUILD_SERVER=OFF -DLLAMA_BUILD_TOOLS=OFF -DLLAMA_CURL=OFF \
       -DGGML_METAL="$LLAMA_METAL_FLAG" -DGGML_METAL_EMBED_LIBRARY="$LLAMA_METAL_FLAG" \
-      -DGGML_ACCELERATE=ON -DGGML_OPENMP=OFF -DGGML_NATIVE=OFF
+      -DGGML_ACCELERATE=ON -DGGML_BLAS="$LLAMA_BLAS_FLAG" -DGGML_OPENMP=OFF -DGGML_NATIVE=OFF
     cmake --build "$ROOT/build/ios/$PLATFORM/llama.cpp" --target llama -j"$JOBS"
     cp "$ROOT/build/ios/$PLATFORM/llama.cpp/src/libllama.a" "$PREFIX/lib/"
     find "$ROOT/build/ios/$PLATFORM/llama.cpp/ggml" -name "libggml*.a" -exec cp {} "$PREFIX/lib/" \;

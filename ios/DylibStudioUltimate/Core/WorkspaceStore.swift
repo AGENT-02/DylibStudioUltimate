@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 import SwiftUI
 import UIKit
 
@@ -20,6 +21,9 @@ public final class WorkspaceStore: ObservableObject {
     @Published public var isAnalyzing: Bool = false
     @Published public var analysisProgress: Double = 0.0
     @Published public var analysisStageText: String = ""
+    @Published public var isImporting: Bool = false
+    @Published public var importProgress: Double = 0
+    @Published public var importStageText: String = ""
     @Published public var lastError: String?
     @Published public var statusBanner: String?
 
@@ -59,6 +63,7 @@ public final class WorkspaceStore: ObservableObject {
         let wsRoot = docs.appendingPathComponent("DylibStudioWorkspace", isDirectory: true)
         try? FileManager.default.createDirectory(at: wsRoot, withIntermediateDirectories: true)
         self.projectsIndexURL = wsRoot.appendingPathComponent("projects_index.json")
+        seedImportUITestFixturesIfRequested(in: docs)
         loadSavedProjects()
         observeMemoryWarnings()
     }
@@ -106,59 +111,102 @@ public final class WorkspaceStore: ObservableObject {
         }
     }
 
-    public func importBinary(from url: URL) {
-        let scoped = url.startAccessingSecurityScopedResource()
-        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-
-        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
-        let pid = UUID()
-        let pdir = docs.appendingPathComponent("DylibStudioWorkspace/\(pid.uuidString)", isDirectory: true)
-        try? FileManager.default.createDirectory(at: pdir, withIntermediateDirectories: true)
-
-        let workingURL = pdir.appendingPathComponent("working_" + url.lastPathComponent)
+    private func seedImportUITestFixturesIfRequested(in documentsDirectory: URL) {
+        guard ProcessInfo.processInfo.arguments.contains("--ui-testing-import-fixtures") else { return }
         do {
-            try FileManager.default.copyItem(at: url, to: workingURL)
-            let dbPath = pdir.appendingPathComponent("project.sqlite").path
-            try bridge.openProject(atPath: dbPath)
-            let importJSON = bridge.importBinary(atPath: workingURL.path, displayName: url.lastPathComponent)
-
-            guard let data = importJSON.data(using: .utf8),
-                  let dict = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  (dict["ok"] as? Bool) == true else {
-                self.lastError = "Failed to import binary into workspace database."
-                return
+            let fixtureDirectory = documentsDirectory.appendingPathComponent("ImportFixtures", isDirectory: true)
+            try FileManager.default.createDirectory(at: fixtureDirectory, withIntermediateDirectories: true)
+            let invalidURL = fixtureDirectory.appendingPathComponent("invalid-binary.txt")
+            try Data("not a Mach-O executable".utf8).write(to: invalidURL, options: .atomic)
+            guard let executableURL = Bundle.main.executableURL else {
+                throw BinaryImportError.unreadableItem("The app executable is unavailable for UI test fixtures.")
             }
-
-            let record = ProjectRecord(
-                id: pid,
-                name: url.lastPathComponent,
-                workingBinaryPath: workingURL.path,
-                originalBackupPath: (dict["preserved_copy_path"] as? String) ?? workingURL.path,
-                sha256: (dict["sha256"] as? String) ?? "",
-                fileSize: (dict["file_size"] as? Int64) ?? 0,
-                isFavorite: false,
-                lastOpened: Date(),
-                databasePath: dbPath
-            )
-            projects.insert(record, at: 0)
-            persistProjects()
-            openProject(record)
+            let executableFixtureURL = fixtureDirectory.appendingPathComponent("DylibStudioUltimate")
+            if FileManager.default.fileExists(atPath: executableFixtureURL.path) {
+                try FileManager.default.removeItem(at: executableFixtureURL)
+            }
+            try FileManager.default.copyItem(at: executableURL, to: executableFixtureURL)
         } catch {
-            self.lastError = error.localizedDescription
+            lastError = "Could not prepare file-import UI test fixtures: \(error.localizedDescription)"
+        }
+    }
+
+    public func importBinary(from url: URL) {
+        guard !isImporting else { return }
+        isImporting = true
+        importProgress = 0
+        importStageText = "Starting import"
+        lastError = nil
+
+        let documentsDirectory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
+        let sleighHome = Bundle.main.resourceURL?.appendingPathComponent("sleigh", isDirectory: true)
+        let importService = BinaryImportService(bridge: bridge)
+
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                let imported = try await SerializedNativeWorker.shared.perform {
+                    try importService.importItem(
+                        at: url,
+                        documentsDirectory: documentsDirectory,
+                        sleighHome: sleighHome
+                    ) { progress, stage in
+                        Task { @MainActor [weak self] in
+                            self?.importProgress = progress
+                            self?.importStageText = stage
+                        }
+                    }
+                }
+
+                var updatedProjects = self.projects
+                updatedProjects.insert(imported.record, at: 0)
+                let indexURL = self.projectsIndexURL
+                try await SerializedNativeWorker.shared.perform {
+                    let data = try JSONEncoder().encode(updatedProjects)
+                    try data.write(to: indexURL, options: .atomic)
+                }
+                self.projects = updatedProjects
+                self.activeProject = imported.record
+                self.patchHistoryJSON = imported.patchHistoryJSON
+                self.snapshotsJSON = imported.snapshotsJSON
+                self.exportedFileURL = URL(fileURLWithPath: imported.record.workingBinaryPath)
+                self.importProgress = 1
+                self.importStageText = "Import complete"
+                Self.importLogger.info("Import completed: \(url.absoluteString, privacy: .private)")
+                self.isImporting = false
+                self.runAnalyzeEverything()
+            } catch {
+                Self.importLogger.error(
+                    "Import failed for \(url.absoluteString, privacy: .private): \(error.localizedDescription, privacy: .public)"
+                )
+                self.isImporting = false
+                self.importProgress = 0
+                self.importStageText = ""
+                self.lastError = "\(error.localizedDescription) If this item is in iCloud, download it in Files first and retry."
+            }
         }
     }
 
     public func openProject(_ project: ProjectRecord) {
         activeProject = project
-        do {
-            try bridge.openProject(atPath: project.databasePath)
-            let sleighPath = Bundle.main.resourceURL?.appendingPathComponent("sleigh").path
-            try bridge.openSession(forBinary: project.workingBinaryPath, sleighHome: sleighPath)
-            patchHistoryJSON = bridge.listPatchesJSON()
-            snapshotsJSON = bridge.listSnapshotsJSON()
-            runAnalyzeEverything()
-        } catch {
-            lastError = error.localizedDescription
+        lastError = nil
+        let nativeBridge = bridge
+        let sleighPath = Bundle.main.resourceURL?.appendingPathComponent("sleigh").path
+        Task { [weak self] in
+            do {
+                let workspaceState = try await SerializedNativeWorker.shared.perform {
+                    try nativeBridge.openProject(atPath: project.databasePath)
+                    try nativeBridge.openSession(forBinary: project.workingBinaryPath, sleighHome: sleighPath)
+                    return (nativeBridge.listPatchesJSON(), nativeBridge.listSnapshotsJSON())
+                }
+                guard let self, self.activeProject?.id == project.id else { return }
+                self.patchHistoryJSON = workspaceState.0
+                self.snapshotsJSON = workspaceState.1
+                self.runAnalyzeEverything()
+            } catch {
+                guard let self else { return }
+                self.lastError = "Could not open \(project.name): \(error.localizedDescription)"
+            }
         }
     }
 
@@ -184,57 +232,68 @@ public final class WorkspaceStore: ObservableObject {
         let bPath = project.workingBinaryPath
         let isAr = isArabicActive
 
-        analysisTask = Task.detached(priority: .userInitiated) { [weak self] in
+        analysisTask = Task { [weak self] in
             guard let self else { return }
-            let rawAll = self.bridge.analyzeEverything(with: effectiveDepth) { prog, en, ar in
-                if Task.isCancelled { return false }
-                Task { @MainActor [weak self] in
-                    self?.analysisProgress = prog
-                    self?.analysisStageText = isAr ? ar : en
+            do {
+                let result = try await SerializedNativeWorker.shared.perform {
+                    let rawAll = self.bridge.analyzeEverything(with: effectiveDepth) { progress, english, arabic in
+                        Task { @MainActor [weak self] in
+                            self?.analysisProgress = progress
+                            self?.analysisStageText = isAr ? arabic : english
+                        }
+                        return true
+                    }
+                    let macho = DylibStudioBridge.analyzeMachO(atPath: bPath)
+                    let objectiveC = DylibStudioBridge.recoverObjectiveC(atPath: bPath)
+                    let swift = DylibStudioBridge.recoverSwift(atPath: bPath)
+                    let stringsJSON = DylibStudioBridge.extractStrings(atPath: bPath, minLength: 3)
+                    let crypto = DylibStudioBridge.analyzeCrypto(atPath: bPath, windowSize: 4096)
+                    _ = self.bridge.saveAnalysisCacheKey("latest_full_analysis", payloadJSON: rawAll)
+                    return (
+                        macho,
+                        objectiveC,
+                        swift,
+                        Self.decodeFunctions(from: rawAll),
+                        Self.decodeStrings(from: stringsJSON),
+                        Self.decodeCrypto(from: crypto)
+                    )
                 }
-                return true
-            }
-
-            let machoJ = DylibStudioBridge.analyzeMachO(atPath: bPath)
-            let objcJ = DylibStudioBridge.recoverObjectiveC(atPath: bPath)
-            let swiftJ = DylibStudioBridge.recoverSwift(atPath: bPath)
-            let strsJ = DylibStudioBridge.extractStrings(atPath: bPath, minLength: 3)
-            let cryptoJ = DylibStudioBridge.analyzeCrypto(atPath: bPath, windowSize: 4096)
-
-            let parsedFunctions = Self.decodeFunctions(from: rawAll)
-            let parsedStrings = Self.decodeStrings(from: strsJ)
-            let parsedCrypto = Self.decodeCrypto(from: cryptoJ)
-
-            _ = self.bridge.saveAnalysisCacheKey("latest_full_analysis", payloadJSON: rawAll)
-
-            await MainActor.run {
-                self.machoRawJSON = machoJ
-                self.objcRawJSON = objcJ
-                self.swiftRawJSON = swiftJ
-                self.functions = parsedFunctions
-                self.strings = parsedStrings
-                self.cryptoSummary = parsedCrypto
+                self.machoRawJSON = result.0
+                self.objcRawJSON = result.1
+                self.swiftRawJSON = result.2
+                self.functions = result.3
+                self.strings = result.4
+                self.cryptoSummary = result.5
                 self.isAnalyzing = false
-                self.analysisProgress = 1.0
+                self.analysisProgress = 1
                 self.statusBanner = isAr
-                    ? "اكتمل التحليل: \(parsedFunctions.count) دالة، \(parsedStrings.count) نص."
-                    : "Analysis complete: \(parsedFunctions.count) functions, \(parsedStrings.count) strings."
+                    ? "اكتمل التحليل: \(result.3.count) دالة، \(result.4.count) نص."
+                    : "Analysis complete: \(result.3.count) functions, \(result.4.count) strings."
+            } catch {
+                self.isAnalyzing = false
+                self.lastError = "Analysis failed: \(error.localizedDescription)"
             }
         }
     }
 
     public func decompile(_ fn: BinaryFunctionItem) {
         selectedFunction = fn
-        Task.detached(priority: .userInitiated) { [weak self] in
+        Task { [weak self] in
             guard let self else { return }
-            let raw = self.bridge.decompileFunction(atVA: fn.offset)
-            let decoded = try? JSONDecoder().decode(DecompilationResult.self, from: Data(raw.utf8))
-            await MainActor.run {
-                if let decoded, decoded.ok {
-                    self.activeDecompilation = decoded
-                } else {
-                    self.lastError = "Decompiler error for \(fn.name)"
+            let raw: String
+            do {
+                raw = try await SerializedNativeWorker.shared.perform {
+                    self.bridge.decompileFunction(atVA: fn.offset)
                 }
+            } catch {
+                self.lastError = "Decompilation failed: \(error.localizedDescription)"
+                return
+            }
+            let decoded = try? JSONDecoder().decode(DecompilationResult.self, from: Data(raw.utf8))
+            if let decoded, decoded.ok {
+                self.activeDecompilation = decoded
+            } else {
+                self.lastError = "Decompiler error for \(fn.name)"
             }
         }
     }
@@ -350,4 +409,9 @@ public final class WorkspaceStore: ObservableObject {
         guard let data = rawJSON.data(using: .utf8) else { return nil }
         return try? JSONDecoder().decode(CryptoAnalysisSummary.self, from: data)
     }
+
+    private static let importLogger = Logger(
+        subsystem: Bundle.main.bundleIdentifier ?? "com.dylibstudio.ultimate",
+        category: "DocumentImport"
+    )
 }

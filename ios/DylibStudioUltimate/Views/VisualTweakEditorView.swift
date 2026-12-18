@@ -67,6 +67,7 @@ struct VisualTweakEditorView: View {
                                 }
                             }
                             .buttonStyle(.plain)
+                            .disabled(isWorking)
                         }
                     }
                     .padding(.vertical, 4)
@@ -76,7 +77,7 @@ struct VisualTweakEditorView: View {
             // 2. One-Tap Batch Arabic Translation
             Section(store.L("batch_localization")) {
                 Button {
-                    runBatchArabicTranslation()
+                    Task { await runBatchArabicTranslation() }
                 } label: {
                     Label(store.L("translate_all_arabic"), systemImage: "globe.badge.chevron.backward")
                 }
@@ -101,19 +102,29 @@ struct VisualTweakEditorView: View {
             isWorking = true
             Task {
                 if let data = try? await item.loadTransferable(type: Data.self) {
-                    let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("repl_\(UUID().uuidString).png")
-                    try? data.write(to: tmp, options: .atomic)
                     let out = URL(fileURLWithPath: proj.workingBinaryPath)
                         .deletingLastPathComponent()
                         .appendingPathComponent("img_patched_" + proj.name)
-                    let res = DylibStudioBridge.replaceImage(
-                        inTarget: proj.workingBinaryPath,
-                        withReplacementImage: tmp.path,
-                        outputPath: out.path,
-                        hintQuery: "menu",
-                        autoSelect: true
-                    )
-                    statusMessage = res
+                    do {
+                        statusMessage = try await SerializedNativeWorker.shared.perform {
+                            let tempURL = FileManager.default.temporaryDirectory
+                                .appendingPathComponent("repl_\(UUID().uuidString).png")
+                            try data.write(to: tempURL, options: .atomic)
+                            let result = DylibStudioBridge.replaceImage(
+                                inTarget: proj.workingBinaryPath,
+                                withReplacementImage: tempURL.path,
+                                outputPath: out.path,
+                                hintQuery: "menu",
+                                autoSelect: true
+                            )
+                            try FileManager.default.removeItem(at: tempURL)
+                            return result
+                        }
+                    } catch {
+                        statusMessage = "Image replacement failed: \(error.localizedDescription)"
+                    }
+                } else {
+                    statusMessage = "The selected photo could not be loaded. Choose another image and try again."
                 }
                 isWorking = false
             }
@@ -125,18 +136,33 @@ struct VisualTweakEditorView: View {
         let out = URL(fileURLWithPath: proj.workingBinaryPath)
             .deletingLastPathComponent()
             .appendingPathComponent("color_\(Int(Date().timeIntervalSince1970))_" + proj.name)
-        let res = DylibStudioBridge.editColor(inFile: proj.workingBinaryPath, outputPath: out.path, oldColorOrHint: "", newColorSpec: hex)
-        if let d = res.data(using: .utf8),
-           let obj = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
-           (obj["ok"] as? Bool) == true {
-            store.exportedFileURL = out
-            statusMessage = "Updated color to \(hex) & validated Mach-O structure. Code signature invalidated; re-sign before deployment."
-        } else {
-            statusMessage = res
+        isWorking = true
+        Task {
+            do {
+                let result = try await SerializedNativeWorker.shared.perform {
+                    DylibStudioBridge.editColor(
+                        inFile: proj.workingBinaryPath,
+                        outputPath: out.path,
+                        oldColorOrHint: "",
+                        newColorSpec: hex
+                    )
+                }
+                if let data = result.data(using: .utf8),
+                   let object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                   object["ok"] as? Bool == true {
+                    store.exportedFileURL = out
+                    statusMessage = "Updated color to \(hex) & validated Mach-O structure. Code signature invalidated; re-sign before deployment."
+                } else {
+                    statusMessage = result
+                }
+            } catch {
+                statusMessage = "Color update failed: \(error.localizedDescription)"
+            }
+            isWorking = false
         }
     }
 
-    private func runBatchArabicTranslation() {
+    private func runBatchArabicTranslation() async {
         guard let proj = store.activeProject else { return }
         isWorking = true
         let req: [String: Any] = [
@@ -145,16 +171,30 @@ struct VisualTweakEditorView: View {
             "output_dir": URL(fileURLWithPath: proj.workingBinaryPath).deletingLastPathComponent().path,
             "confirmed": true
         ]
-        if let data = try? JSONSerialization.data(withJSONObject: req),
-           let s = String(data: data, encoding: .utf8) {
-            let res = store.bridge.executeMultimodalAgentRequestJSON(s)
-            if let rd = res.data(using: .utf8),
-               let obj = try? JSONSerialization.jsonObject(with: rd) as? [String: Any] {
-                statusMessage = (obj["answer"] as? String) ?? res
-                if let ep = obj["exported_path"] as? String, !ep.isEmpty {
-                    store.exportedFileURL = URL(fileURLWithPath: ep)
+        let bridge = store.bridge
+        do {
+            let result = try await SerializedNativeWorker.shared.perform {
+                let data = try JSONSerialization.data(withJSONObject: req)
+                guard let request = String(data: data, encoding: .utf8) else {
+                    throw NSError(
+                        domain: "com.dylibstudio.visual-editor",
+                        code: 1,
+                        userInfo: [NSLocalizedDescriptionKey: "The translation request could not be encoded."]
+                    )
                 }
+                return bridge.executeMultimodalAgentRequestJSON(request)
             }
+            if let data = result.data(using: .utf8),
+               let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                statusMessage = (object["answer"] as? String) ?? result
+                if let path = object["exported_path"] as? String, !path.isEmpty {
+                    store.exportedFileURL = URL(fileURLWithPath: path)
+                }
+            } else {
+                statusMessage = "The native engine returned an invalid translation response."
+            }
+        } catch {
+            statusMessage = "Batch translation failed: \(error.localizedDescription)"
         }
         isWorking = false
     }

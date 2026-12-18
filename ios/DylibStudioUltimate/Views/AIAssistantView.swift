@@ -1,7 +1,6 @@
 import PhotosUI
 import SwiftUI
 import UIKit
-import UniformTypeIdentifiers
 
 /// Offline Multimodal AI Assistant powered by Tier-1 deterministic native tool execution
 /// + Tier-2 lazy-loaded Metal-accelerated llama.cpp quantized model + Apple Vision OCR/Embeddings.
@@ -12,6 +11,7 @@ struct AIAssistantView: View {
     @State private var selectedPhoto: PhotosPickerItem?
     @State private var attachedImage: UIImage?
     @State private var showingModelPicker = false
+    @State private var modelError: String?
 
     private var starterPrompts: [String] {
         if store.isArabicActive {
@@ -55,6 +55,13 @@ struct AIAssistantView: View {
                 .padding(.horizontal)
                 .padding(.vertical, 6)
                 .background(Color(.secondarySystemBackground))
+
+                if let modelError {
+                    Text(modelError)
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                        .padding(.horizontal)
+                }
 
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 12) {
@@ -152,18 +159,39 @@ struct AIAssistantView: View {
             .onChange(of: selectedPhoto) { _, item in
                 guard let item else { return }
                 Task {
-                    if let data = try? await item.loadTransferable(type: Data.self),
-                       let ui = UIImage(data: data) {
+                    do {
+                        guard let data = try await item.loadTransferable(type: Data.self) else {
+                            modelError = "The selected photo could not be read. Choose another image and try again."
+                            return
+                        }
+                        guard let ui = UIImage(data: data) else {
+                            modelError = "The selected photo is not a supported image."
+                            return
+                        }
                         attachedImage = ui
+                        modelError = nil
+                    } catch {
+                        modelError = "Photo selection failed: \(error.localizedDescription)"
                     }
                 }
             }
-            .fileImporter(isPresented: $showingModelPicker, allowedContentTypes: [.data, .item]) { res in
-                if case .success(let url) = res {
+            .sheet(isPresented: $showingModelPicker) {
+                UnrestrictedDocumentPicker(
+                    isPresented: $showingModelPicker,
+                    initialDirectoryURL: nil
+                ) { urls in
+                    guard let url = urls.first else {
+                        modelError = "Files returned no model file. Select a GGUF model and try again."
+                        return
+                    }
                     let scoped = url.startAccessingSecurityScopedResource()
                     Task {
-                        _ = await agent.ensureModelLoadedIfPresent(ggufURL: url)
-                        if scoped { url.stopAccessingSecurityScopedResource() }
+                        defer {
+                            if scoped { url.stopAccessingSecurityScopedResource() }
+                        }
+                        modelError = await agent.ensureModelLoadedIfPresent(ggufURL: url)
+                            ? nil
+                            : "The model could not be loaded. Choose a valid GGUF file and check available memory."
                     }
                 }
             }
