@@ -96,6 +96,7 @@ struct Report {
     init() {
         if CommandLine.arguments.contains("--self-test") {
             do {
+                try cipherTest()
                 try imageTest()
                 let zip = try Archive(Data(base64Encoded:"UEsDBBQAAAAIAG6Fkl2DFtyMAwAAAAEAAAAKAAAALi4vb3V0c2lkZasAAFBLAwQUAAAACABuhZJdQ7+mowQAAAACAAAAGgAAAFBheWxvYWQvVGVzdC5hcHAvbWVudS5qc29uq64FAFBLAQIUAxQAAAAIAG6Fkl2DFtyMAwAAAAEAAAAKAAAAAAAAAAAAAACAAQAAAAAuLi9vdXRzaWRlUEsBAhQDFAAAAAgAboWSXUO/pqMEAAAAAgAAABoAAAAAAAAAAAAAAIABKwAAAFBheWxvYWQvVGVzdC5hcHAvbWVudS5qc29uUEsFBgAAAAACAAIAgAAAAGcAAAAAAA==")!)
                 guard zip.entries.count == 1, let member = zip.entries.first else {return}
@@ -108,7 +109,7 @@ struct Report {
                 let edited = try save(Data("{}".utf8),original:copy)
                 guard try Report(copy).digest == hash(d), try Report(edited).editable == "{}",
                       (try? save(Data("{".utf8),original:copy)) == nil else { return }
-                try Data("PASS: ZIP traversal filtering and inflate, PNG replacement, coordinated import, Arabic JSON, verified export, invalid edit rejected\n".utf8).write(to:docs.appendingPathComponent("pass"))
+                try Data("PASS: AES and ChaCha round trips and tamper rejection, ZIP traversal filtering and inflate, PNG replacement, coordinated import, Arabic JSON, verified export, invalid edit rejected\n".utf8).write(to:docs.appendingPathComponent("pass"))
             } catch { print(error) }
         }
     }
@@ -284,6 +285,8 @@ struct Home: View {
         }
         imageTools(r)
         Section(r.url.lastPathComponent) {
+            NavigationLink(l("Explain report","شرح التقرير")) {ExplainPanel(report:r.analysis,ar:ar)}
+            NavigationLink(l("Encrypt or decrypt","تشفير أو فك التشفير")) {CryptoPanel(file:r.url,ar:ar)}
             ShareLink(item:r.url) {Label(l("Share current copy","مشاركة النسخة الحالية"),systemImage:"square.and.arrow.up")}
             if let base = r.editable {
                 TextEditor(text:$draft).font(.system(.body,design:.monospaced)).frame(minHeight:180)
