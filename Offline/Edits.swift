@@ -165,8 +165,20 @@ struct LabelDocument {
         let directory=docs.appendingPathComponent(UUID().uuidString)
         try fm.createDirectory(at:directory,withIntermediateDirectories:true)
         do {
-            let dest=directory.appendingPathComponent(url.lastPathComponent)
+            let parent=url.deletingLastPathComponent()
+            let framework=parent.pathExtension.lowercased()=="framework" && parent.deletingPathExtension().lastPathComponent==url.lastPathComponent
+            let container=framework ? directory.appendingPathComponent(parent.lastPathComponent,isDirectory:true) : directory
+            if framework {
+                let keys:Set<URLResourceKey>=[.isSymbolicLinkKey,.isRegularFileKey]
+                let info=try url.resourceValues(forKeys:keys)
+                guard info.isRegularFile==true,info.isSymbolicLink != true else {throw EditError.unsafe}
+                try fm.copyItem(at:parent,to:container)
+            }
+            let dest=container.appendingPathComponent(url.lastPathComponent)
             try output.write(to:dest,options:.atomic)
+            if let mode=try fm.attributesOfItem(atPath:url.path)[.posixPermissions] as? NSNumber {
+                try fm.setAttributes([.posixPermissions:mode.intValue & 0o777],ofItemAtPath:dest.path)
+            }
             let verified=try LabelDocument(dest)
             guard verified.digest==approved,verified.labels.contains(where:{$0.id==key && $0.text==replacement}) else {throw EditError.unsafe}
             return dest

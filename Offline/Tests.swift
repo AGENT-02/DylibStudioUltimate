@@ -69,6 +69,10 @@ func ordinaryTest(_ source:URL) throws -> String {
         if text != "Ordinary menu title" && slot.lengths.isEmpty {throw EngineFailure("No CFString reference "+text)}
         let preview=try original.preview(key:label.id,replacement:new)
         let output=try original.commit(key:label.id,replacement:new,approved:hash(preview))
+        if source.deletingLastPathComponent().pathExtension=="framework" {
+            guard output.deletingLastPathComponent().lastPathComponent=="Ordinary.framework",
+                  try String(contentsOf:output.deletingLastPathComponent().appendingPathComponent("resource.txt"),encoding:.utf8)=="preserved" else {throw EditError.changed}
+        }
         let check=try LabelDocument(output)
         guard check.labels.contains(where:{$0.id==label.id && $0.text==new}),
               (try? original.preview(key:label.id,replacement:String(repeating:"Z",count:slot.count+1)))==nil,

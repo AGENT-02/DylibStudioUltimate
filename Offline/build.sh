@@ -65,6 +65,7 @@ for sdk in ${1:-iphoneos iphonesimulator}; do
     xcrun --sdk iphoneos clang -dynamiclib -target arm64-apple-ios18.5 Offline/Menu.c -o "$dir/tmp/Example.dylib"
     xcrun --sdk iphoneos clang -dynamiclib -target arm64e-apple-ios18.5 Offline/Menu.c -o "$dir/tmp/ExampleE.dylib"
     mkdir -p "$dir/tmp/Ordinary.framework"
+    printf preserved > "$dir/tmp/Ordinary.framework/resource.txt"
     xcrun --sdk iphoneos clang -dynamiclib -target arm64-apple-ios18.5 -framework Foundation Offline/Ordinary.m -o "$dir/tmp/Ordinary.dylib"
     xcrun --sdk iphoneos clang -dynamiclib -target arm64e-apple-ios18.5 -framework Foundation Offline/Ordinary.m -o "$dir/tmp/Ordinary.framework/Ordinary"
     python3 - "$dir/tmp" <<'PY'

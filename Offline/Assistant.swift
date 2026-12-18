@@ -23,6 +23,7 @@ struct Assistant: View {
     @State private var history=[String]()
     @State private var key=""
     @State private var editing=false
+    @State private var saved:URL?
     @State private var replacement=""
     @State private var approval:String?
     @State private var busy=false
@@ -86,7 +87,16 @@ struct Assistant: View {
     }
     var body:some View {
         List {
-            if let doc=document {
+            if let saved {
+                Section(l("Saved and verified","تم الحفظ والتحقق")) {
+                    Label(saved.lastPathComponent,systemImage:"checkmark.circle.fill")
+                    ShareLink(item:saved) {Label(l("Export edited file","تصدير الملف المعدل"),systemImage:"square.and.arrow.up")}
+                    if saved.deletingLastPathComponent().pathExtension.lowercased()=="framework" {
+                        ShareLink(item:saved.deletingLastPathComponent()) {Label(l("Share framework copy","مشاركة نسخة الإطار"),systemImage:"folder")}
+                    }
+                    Button(l("Return to workspace","العودة إلى مساحة العمل")) {dismiss()}
+                }
+            } else if let doc=document {
                 Section(file.lastPathComponent) {
                     ForEach(history.indices,id:\.self) { i in
                         Text(history[i]).foregroundStyle(i%2==0 ? Color.primary : Color.purple)
@@ -182,7 +192,7 @@ struct Assistant: View {
                     let value=replacement
                     run {
                         let out=try await Task.detached {try doc.commit(key:selected.id,replacement:value,approved:approved)}.value
-                        editing=false;applied(out);dismiss()
+                        saved=out;editing=false;applied(out)
                     }
                 }.disabled(busy)
             } else {

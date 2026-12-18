@@ -1,4 +1,4 @@
-# Dylib Studio Ultimate 1.1 • iOS engineering preview
+# Dylib Studio Ultimate 1.1.1 • iOS engineering preview
 
 ## Getting the iPhone app
 
@@ -21,7 +21,7 @@ Only Offline/ is the application for this branch. The older UI and historical pr
 
 ## Editing
 
-Tap Open one file and select an item. For multiple resources use Import multiple files or Import folder. If a document provider stalls, copy the file to On My iPhone → Dylib Studio and tap Refresh local files. For ZIP and IPA files open an extractable member. Use Edit with a request or screenshot for supported text fields. Try “Replace menu title with Settings” or “غير عنوان القائمة إلى الإعدادات”. Validate the preview and approve a copy. Share the selected version. For supported member edits use Rebuild a copy and re-sign the package.
+Tap Open one file and select an item. For multiple resources use Import multiple files or Import folder. If a document provider stalls, copy the file to On My iPhone → Dylib Studio and tap Refresh local files. For ZIP and IPA files open an extractable member. Tap Edit strings, search the actual text, select an occurrence and enter a replacement. Framework folders open their matching executable first. The editor creates a separate framework copy and preserves adjacent resources. Try “Replace menu title with Settings” or “غير عنوان القائمة إلى الإعدادات”. Validate the preview and approve a copy. Share the selected version. For supported member edits use Rebuild a copy and re-sign the package.
 
 ## Scope matrix
 
@@ -34,7 +34,7 @@ Tap Open one file and select an item. For multiple resources use Import multiple
 | Recovery | ZIP of analysis and discovered function views, manifest with unresolved entries | Coverage and confidence unmeasured. No buildable Xcode or Theos project claim |
 | Assistant | Deterministic Arabic and English commands, optional Apple on-device extraction and explanation, optional imported GGUF text weights with supplied SHA-256, manual approval | No bundled model weights, remote model store, general autonomous agent, or tested model quality |
 | Vision | OCR selection, screenshot crop, perceptual hash and available Vision feature distance for up to 50 images | Manual selection. No automatic proof that the app displays a given resource |
-| Text | Top-level supported JSON and plist keys, strings dictionaries, longer Arabic edits and producer-reserved __DATA,__ui_title fields | Dedicated section must contain only a NUL-terminated UTF-8 label and its reserved padding. No arbitrary relocation, selector edits, CFString/Swift rewriting or automatic translation |
+| Text | ARM64 and ARM64e __cstring and __ustring in thin and FAT32 images, recognized CFString lengths, top-level JSON and plist labels, strings dictionaries and reserved __DATA,__ui_title fields | Ordinary literals support equal or shorter encoded data. Byte CFStrings require ASCII. Longer text needs reserved capacity or a structured resource. Shared uses and unrecognized references require manual checks. No general relocation, selector edits or automatic translation |
 | Resources | Matching-dimension and alpha PNG/JPEG copies, accentColor picker, verified simple ZIP32 resource replacement | No CAR editing, encrypted packages, ZIP64, descriptor-based repacking, automatic signature repair, general embedded images or WebP writing |
 | Professional tools | Byte preview and search, assembly round-trip preview, binary and archive comparison, crash analysis, report search | No executable hex/assembly patching, general dependency rewriting or automatic migration |
 | Crypto | SHA-256, AES-GCM, ChaCha20-Poly1305, bounded decoding chain and crypto indicators | Key required. No universal decryption, RSA editor, automatic key recovery or DRM features |
