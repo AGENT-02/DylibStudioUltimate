@@ -11,3 +11,12 @@ const char *inspectBytes(const uint8_t *, size_t);
 extern "C"
 #endif
 int unpackEntry(const uint8_t *, unsigned, uint8_t *, unsigned, unsigned, unsigned);
+#include "../native/include/dylib_studio_core.h"
+#ifdef __cplusplus
+extern "C" {
+#endif
+unsigned studioCRC(const uint8_t *,unsigned);
+int studioDeflate(const uint8_t *,unsigned,uint8_t *,unsigned);
+#ifdef __cplusplus
+}
+#endif

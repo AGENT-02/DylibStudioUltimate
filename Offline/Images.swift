@@ -65,12 +65,18 @@ func imageTest() throws {
         let bytes = UIGraphicsImageRenderer(size:CGSize(width:80,height:80)).pngData { ctx in
             color.setFill()
             ctx.fill(CGRect(x:0,y:0,width:80,height:80))
+            UIColor.black.setFill()
+            ctx.fill(CGRect(x:name=="a.png" ? 0 : 50,y:0,width:30,height:80))
         }
         try bytes.write(to:url)
         return url
     }
     let a = try make("a.png",.red), b = try make("b.png",.blue)
     let before = try Data(contentsOf:a)
+    let ref = dir.appendingPathComponent("reference.png")
+    try before.write(to:ref)
+    let scores=try visualMatches(Picture(ref),candidates:[b,a])
+    guard let best=scores[a],let other=scores[b],best<other else {throw EditError.ambiguous}
     let output = try Picture(b).replacing(a)
     guard try Data(contentsOf:a)==before,try Data(contentsOf:output) != before else {throw CocoaError(.fileWriteUnknown)}
     try fm.removeItem(at:output.deletingLastPathComponent())

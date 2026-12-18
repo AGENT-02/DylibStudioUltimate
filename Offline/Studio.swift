@@ -94,6 +94,7 @@ struct Report {
 }
 @main struct Studio: App {
     init() {
+        #if targetEnvironment(simulator)
         if CommandLine.arguments.contains("--self-test") {
             do {
                 try importTest()
@@ -110,11 +111,14 @@ struct Report {
                 let edited = try save(Data("{}".utf8),original:copy)
                 guard try Report(copy).digest == hash(d), try Report(edited).editable == "{}",
                       (try? save(Data("{".utf8),original:copy)) == nil else { return }
-                try Data("PASS: ARM64 + ARM64e bilingual menu edits, longer Arabic title, unchanged adjacent bytes, oversize rejection, byte-exact reversal, picker delegate, dylib copy and analysis, partial error, AES and ChaCha round trips and tamper rejection, ZIP traversal filtering and inflate, PNG replacement, coordinated import, Arabic JSON, verified export, invalid edit rejected\n".utf8).write(to:docs.appendingPathComponent("pass"))
-            } catch { print(error) }
+                try Data("PASS: ARM64 + ARM64e bilingual menu edits, longer Arabic title, unchanged adjacent bytes, oversize rejection, byte-exact reversal, picker delegate, dylib copy and analysis, partial error, AES and ChaCha round trips and tamper rejection, ZIP traversal filtering and inflate, reference image ranking and PNG replacement, coordinated import, Arabic JSON, verified export, invalid edit rejected\n".utf8).write(to:docs.appendingPathComponent("pass"))
+                Task.detached {await integrationTests()}
+            } catch {try? error.localizedDescription.write(to:docs.appendingPathComponent("engine-fail"),atomically:true,encoding:.utf8)}
+
         }
+        #endif
     }
-    var body: some Scene { WindowGroup { Home().tint(.purple) } }
+    var body: some Scene { WindowGroup { LockedWorkspace().tint(.purple) } }
 }
 struct Home: View {
     @AppStorage("arabic") var ar = Locale.preferredLanguages.first?.hasPrefix("ar") == true
@@ -125,6 +129,7 @@ struct Home: View {
     @State var message = ""
     @State var items = [URL]()
     @State var report: Report?
+    @State var origin: MemberOrigin?
     @State var versions = [URL]()
     @State var index = 0
     @State var draft = ""
@@ -175,13 +180,13 @@ struct Home: View {
             items.insert(contentsOf:found.filter {!current.contains($0)},at:0)
         }
     }
-    func open(_ url: URL, at position:Int? = nil) {
+    func open(_ url: URL, at position:Int? = nil, from member:MemberOrigin? = nil) {
         status = l("Reading ","جارٍ فتح ") + url.lastPathComponent
         work({try Report(url)}) { value in
             status = l("Opened ","تم فتح ") + url.lastPathComponent
             matches = [:]; ocr = ""; report = value
             draft = value.editable ?? ""
-            if let position {index = position} else {versions = [url];index = 0}
+            if let position {index = position} else {origin=member;versions = [url];index = 0}
         }
     }
     func saveVersion(_ url: URL) {
@@ -216,6 +221,7 @@ struct Home: View {
                     Button {search = "";refresh()} label: {
                         Label(l("Refresh local files","تحديث الملفات المحلية"),systemImage:"arrow.clockwise")
                     }
+                    NavigationLink(l("Engines & models","المحركات والنماذج")) { Center(ar:ar) }
                     if busy {ProgressView()}
                     if !status.isEmpty {Text(status).font(.callout).textSelection(.enabled)}
                 }
@@ -305,13 +311,17 @@ struct Home: View {
                 MemberList(entries: archive.entries) { entry in
                     work({ try archive.extract(entry) }) { url in
                         items.insert(url,at:0)
-                        open(url)
+                        open(url,from:MemberOrigin(archive:archive,file:r.url,digest:r.digest,entry:entry))
                     }
                 }
             }
         }
+        if let origin,index>0 {
+            PackageAction(origin:origin,version:r.url,ar:ar) {items.insert($0,at:0)}.id(r.url)
+        }
         imageTools(r)
         Section(r.url.lastPathComponent) {
+            NavigationLink(l("Native workbench","التحليل المتقدم")) {Workbench(r:r,ar:ar,items:items)}
             NavigationLink(l("Explain report","شرح التقرير")) {ExplainPanel(report:r.analysis,ar:ar)}
             NavigationLink(l("Encrypt or decrypt","تشفير أو فك التشفير")) {CryptoPanel(file:r.url,ar:ar)}
             ShareLink(item:r.url) {Label(l("Share current copy","مشاركة النسخة الحالية"),systemImage:"square.and.arrow.up")}

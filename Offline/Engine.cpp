@@ -157,3 +157,15 @@ int unpackEntry(const uint8_t *src,unsigned n,uint8_t *dst,unsigned size,unsigne
     }else return 0;
     return crc32(0,dst,size)==crc;
 }
+unsigned studioCRC(const uint8_t *data,unsigned length) {return crc32(0,data,length);}
+int studioDeflate(const uint8_t *data,unsigned length,uint8_t *out,unsigned capacity) {
+    z_stream stream{};
+    if(deflateInit2(&stream,6,Z_DEFLATED,-MAX_WBITS,8,Z_DEFAULT_STRATEGY)!=Z_OK) return -1;
+    stream.next_in=const_cast<Bytef*>(data);
+    stream.avail_in=length;
+    stream.next_out=out;
+    stream.avail_out=capacity;
+    int status=deflate(&stream,Z_FINISH);
+    deflateEnd(&stream);
+    return status==Z_STREAM_END ? int(stream.total_out) : -1;
+}

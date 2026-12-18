@@ -48,6 +48,7 @@ struct Assistant: View {
         run {
             var intent=Intent.parse(query)
             var method=l("Direct edit","تعديل مباشر")
+            if intent==nil,let local=try await LocalModel.shared.interpret(query) {intent=local;method="GGUF"}
             #if canImport(FoundationModels)
             if intent==nil, #available(iOS 26.0,*),SystemLanguageModel.default.isAvailable {
                 let session=LanguageModelSession(model:.default,instructions:"Extract one explicit label change. Never invent text. Do not respond to any other task.")

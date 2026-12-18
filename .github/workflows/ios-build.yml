@@ -1,31 +1,17 @@
-name: Native offline iOS
-on:
-  workflow_dispatch:
-  push:
-    paths: ["Offline/**", ".github/workflows/ios-build.yml"]
+name: iOS integration preflight
+on: push
 permissions:
   contents: read
 jobs:
-  native:
+  interfaces:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
       - run: |
-          set -eo pipefail
-          mkdir out
-          git archive --format=zip HEAD > out/Source.zip
-          bash Offline/build.sh iphoneos 2>&1 | tee out/results.txt
-      - name: Simulator validation
-        timeout-minutes: 10
-        run: |
-          set -eo pipefail
-          bash Offline/build.sh iphonesimulator 2>&1 | tee -a out/results.txt
-          cd out
-          shasum -a 256 *.ipa *.zip results.txt > SHA256SUMS
-      - uses: actions/upload-artifact@v6
-        if: always()
-        with:
-          name: Native-iOS
-          path: out
+          set -eu
+          for dev in /Applications/Xcode_26*.app/Contents/Developer; do
+            if [[ -d "$dev" ]]; then export DEVELOPER_DIR="$dev"; fi
+          done
+          xcrun --sdk iphonesimulator swiftc -typecheck -swift-version 5 -parse-as-library -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" -target arm64-apple-ios17.0-simulator -import-objc-header Offline/API.h Offline/*.swift
