@@ -19,11 +19,12 @@ struct MemberOrigin {
             try validate(input,ext:ext)
         default:
             let before=try archive.content(entry)
-            let slot=try MenuField(before)
-            let final=try MenuField(input)
-            guard before.count==input.count,slot.range==final.range,
-                  before[..<slot.range.lowerBound]==input[..<final.range.lowerBound],
-                  before[slot.range.upperBound...]==input[final.range.upperBound...] else {throw EditError.unsafe}
+            let prior=try LabelDocument(version,data:before)
+            let after=try LabelDocument(version,data:input)
+            let labels=Dictionary(uniqueKeysWithValues:prior.labels.map {($0.id,$0.text)})
+            let changes=after.labels.filter {labels[$0.id] != $0.text}
+            guard changes.count==1,let change=changes.first,
+                  try prior.preview(key:change.id,replacement:change.text)==input else {throw EditError.unsafe}
         }
         guard try hash(Data(contentsOf:file,options:.mappedIfSafe))==digest else {throw EditError.changed}
         let result=try archive.replacing(entry,with:input)

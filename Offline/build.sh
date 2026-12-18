@@ -37,15 +37,16 @@ for sdk in ${1:-iphoneos iphonesimulator}; do
   sed -e 's/$(EXECUTABLE_NAME)/Studio/g' -e 's/$(PRODUCT_NAME)/Studio/g' -e 's/$(PRODUCT_BUNDLE_IDENTIFIER)/app.dylibstudio.ultimate/g' ios/DylibStudioUltimate/Resources/Info.plist > "$app/Info.plist"
   plutil -insert MinimumOSVersion -string 18.5 "$app/Info.plist"
   plutil -insert UIDeviceFamily -json '[1,2]' "$app/Info.plist"
-  plutil -replace CFBundleVersion -string 3 "$app/Info.plist"
-  plutil -replace CFBundleShortVersionString -string 1.1.0 "$app/Info.plist"
+  plutil -replace CFBundleVersion -string 4 "$app/Info.plist"
+  plutil -replace CFBundleShortVersionString -string 1.1.1 "$app/Info.plist"
   plutil -insert CFBundleDocumentTypes -json '[{"CFBundleTypeName":"Studio file","CFBundleTypeRole":"Viewer","LSHandlerRank":"Alternate","LSItemContentTypes":["public.data"]}]' "$app/Info.plist"
   plutil -insert CFBundleSupportedPlatforms -json "[\"$platform\"]" "$app/Info.plist"
   plutil -convert binary1 "$app/Info.plist"
   plutil -lint "$app/Info.plist"
   root=$(xcrun --sdk "$sdk" --show-sdk-path)
   xcrun --sdk "$sdk" clang++ -target "$target" -isysroot "$root" -std=c++17 -O2 -c Offline/Engine.cpp -o "$sdk/core.o"
-  xcrun --sdk "$sdk" swiftc -swift-version 5 -parse-as-library -sdk "$root" -target "$target" -O -import-objc-header Offline/API.h Offline/*.swift "$sdk/core.o" "$lib" -lc++ -lsqlite3 -lz -lbz2 -liconv -framework Accelerate -framework Metal -framework MetalKit -framework Foundation -framework Vision -framework LocalAuthentication -framework Security -framework CoreML -o "$app/Studio"
+  xcrun ar p "$lib" RizinPrintC.o > "$sdk/RizinPrintC.o"
+  xcrun --sdk "$sdk" swiftc -swift-version 5 -parse-as-library -sdk "$root" -target "$target" -O -import-objc-header Offline/API.h Offline/*.swift "$sdk/core.o" "$sdk/RizinPrintC.o" "$lib" -lc++ -lsqlite3 -lz -lbz2 -liconv -framework Accelerate -framework Metal -framework MetalKit -framework Foundation -framework Vision -framework LocalAuthentication -framework Security -framework CoreML -o "$app/Studio"
   xcrun otool -L "$app/Studio"
   xcrun nm "$app/Studio" > "$sdk/symbols.txt"
   for symbol in _ds_session_decompile_function_json _ds_assemble_arm64_json _ds_llm_load_model_json _ds_macho_analyze_json; do
@@ -63,6 +64,9 @@ for sdk in ${1:-iphoneos iphonesimulator}; do
     mkdir -p "$dir/tmp"
     xcrun --sdk iphoneos clang -dynamiclib -target arm64-apple-ios18.5 Offline/Menu.c -o "$dir/tmp/Example.dylib"
     xcrun --sdk iphoneos clang -dynamiclib -target arm64e-apple-ios18.5 Offline/Menu.c -o "$dir/tmp/ExampleE.dylib"
+    mkdir -p "$dir/tmp/Ordinary.framework"
+    xcrun --sdk iphoneos clang -dynamiclib -target arm64-apple-ios18.5 -framework Foundation Offline/Ordinary.m -o "$dir/tmp/Ordinary.dylib"
+    xcrun --sdk iphoneos clang -dynamiclib -target arm64e-apple-ios18.5 -framework Foundation Offline/Ordinary.m -o "$dir/tmp/Ordinary.framework/Ordinary"
     python3 - "$dir/tmp" <<'PY'
 import sys,zipfile,pathlib
 root=pathlib.Path(sys.argv[1])

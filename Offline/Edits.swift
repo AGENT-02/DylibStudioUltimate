@@ -1,13 +1,14 @@
 import Foundation
 
 enum EditError: LocalizedError {
-    case unsafe, changed, capacity, unsupported, invalid, ambiguous
+    case ascii, unsafe, changed, capacity, unsupported, invalid, ambiguous
     var errorDescription: String? {
         switch self {
+        case .ascii: return "This CFString requires ASCII. هذا النص يقبل ASCII فقط"
         case .unsafe: return "Structure cannot be verified. تعذر التحقق من البنية"
         case .changed: return "File changed. Reopen it. تغير الملف، أعد فتحه"
         case .capacity: return "The text exceeds the reserved field. النص أطول من المساحة المتاحة"
-        case .unsupported: return "No verified editable label. Try a localization file. لا يوجد نص قابل للتعديل بأمان"
+        case .unsupported: return "No supported string section found. Open the framework executable or an unencrypted ARM64 binary. لا يوجد نص قابل للتعديل بأمان"
         case .invalid: return "Invalid replacement. قيمة غير صالحة"
         case .ambiguous: return "Choose an exact label. اختر نصاً محدداً"
         }
@@ -90,6 +91,7 @@ struct MenuField {
 struct LabelValue: Identifiable {
     let id:String
     let text:String
+    var literal:Literal? = nil
 }
 
 struct LabelDocument {
@@ -122,8 +124,11 @@ struct LabelDocument {
                 return LabelValue(id:key,text:value)
             }
         } else {
-            let slot=try MenuField(input)
-            field=slot; values=[:];labels=[LabelValue(id:"menuTitle",text:slot.text)]
+            let slot=try? MenuField(input)
+            field=slot; values=[:]
+            var all=try LiteralIndex.read(input)
+            if let slot { all.insert(LabelValue(id:"menuTitle",text:slot.text),at:0) }
+            labels=all
         }
         format=fmt == .binary ? .binary : .xml
         guard !labels.isEmpty else {throw EditError.unsupported}
@@ -132,7 +137,10 @@ struct LabelDocument {
         guard let original=labels.first(where:{$0.id==key}),!replacement.isEmpty,
               replacement != original.text,!replacement.contains("\0"),replacement.utf8.count<=16384 else {throw EditError.invalid}
         var result=bytes
-        if let field {
+        if let literal=original.literal {
+            try literal.write(replacement,to:&result)
+            guard result.count==bytes.count else {throw EditError.unsafe}
+        } else if let field {
             var encoded=Data(replacement.utf8)
             guard encoded.count<field.range.count else {throw EditError.capacity}
             encoded.append(Data(count:field.range.count-encoded.count))

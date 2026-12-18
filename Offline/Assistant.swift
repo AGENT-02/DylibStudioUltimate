@@ -22,6 +22,7 @@ struct Assistant: View {
     @State private var prompt=""
     @State private var history=[String]()
     @State private var key=""
+    @State private var editing=false
     @State private var replacement=""
     @State private var approval:String?
     @State private var busy=false
@@ -33,7 +34,7 @@ struct Assistant: View {
     @State private var job:Task<Void,Never>?
     func l(_ en:String,_ arabic:String)->String {ar ? arabic : en}
     var current:LabelValue? {document?.labels.first {$0.id==key}}
-    func select(_ label:LabelValue) {key=label.id;approval=nil;error="";replacement=""}
+    func select(_ label:LabelValue) {key=label.id;approval=nil;error="";replacement="";editing=true}
     func run(_ block:@escaping () async throws -> Void) {
         busy=true;error=""
         job=Task { @MainActor in
@@ -109,9 +110,9 @@ struct Assistant: View {
                         }
                     }
                 }
-                if let selected=current { preview(doc,selected) }
-                Section(l("Verified fields","الحقول المتاحة")) {
-                    TextField(l("Find label","بحث"),text:$filter)
+
+                Section(l("Strings","النصوص")+" (\(doc.labels.count))") {
+                    TextField(l("Search strings or offsets","ابحث عن نص أو عنوان"),text:$filter).autocorrectionDisabled()
                     ForEach(doc.labels.filter {filter.isEmpty || $0.text.localizedCaseInsensitiveContains(filter) || $0.id.localizedCaseInsensitiveContains(filter)}) { label in
                         Button {select(label)} label:{
                             VStack(alignment:.leading) {
@@ -123,7 +124,16 @@ struct Assistant: View {
                 }
             }
         }
-        .navigationTitle(l("Edit assistant","مساعد التعديل"))
+        .navigationTitle(l("Edit strings","تعديل النصوص"))
+        .navigationDestination(isPresented:$editing) {
+            if let doc=document,let selected=current {
+                Form {
+                    preview(doc,selected)
+                    if busy {ProgressView()}
+                    if !error.isEmpty {Text(error).foregroundStyle(.red)}
+                }.navigationTitle(l("Replace text","استبدال النص"))
+            }
+        }
         .safeAreaInset(edge:.bottom) {
             if busy {
                 HStack {ProgressView();Button(l("Cancel","إلغاء")) {job?.cancel()} }.padding().background(.regularMaterial)
@@ -139,12 +149,18 @@ struct Assistant: View {
                 }
             }
         }
-        .onDisappear {job?.cancel()}
+        .onDisappear {if !editing {job?.cancel()}}
     }
     @ViewBuilder func preview(_ doc:LabelDocument,_ selected:LabelValue) -> some View {
         Section(l("Review","المراجعة")) {
             Text(selected.id).font(.caption)
-            Text(selected.text).strikethrough()
+            Text(selected.text).textSelection(.enabled)
+            if let slot=selected.literal {
+                let used=slot.wide ? replacement.utf16.count*2 : replacement.utf8.count
+                Text((slot.wide ? "UTF-16LE" : slot.lengths.isEmpty ? "UTF-8" : "ASCII") + " • " + String(used) + " / " + String(slot.count) + l(" bytes"," بايت"))
+                    .foregroundStyle(used>slot.count ? Color.red : Color.secondary)
+                Text(l("Changing a shared literal affects all its uses. Internal values may affect behavior. Re-sign the output.","تغيير النص المشترك يؤثر في كل استخداماته. قد تتأثر وظيفة البرنامج. أعد توقيع النسخة.")).font(.footnote)
+            }
             if selected.id.lowercased()=="accentcolor" && selected.text.hasPrefix("#") && selected.text.count==7 {
                 ColorPicker(l("Accent color","لون التمييز"),selection:Binding(get:{
                     let s=replacement.isEmpty ? selected.text : replacement
@@ -166,7 +182,7 @@ struct Assistant: View {
                     let value=replacement
                     run {
                         let out=try await Task.detached {try doc.commit(key:selected.id,replacement:value,approved:approved)}.value
-                        applied(out);dismiss()
+                        editing=false;applied(out);dismiss()
                     }
                 }.disabled(busy)
             } else {

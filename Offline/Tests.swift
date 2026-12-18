@@ -10,6 +10,9 @@ func integrationTests() async {
     }
     do {
         record(try nativeCheck())
+        let tmp=docs.deletingLastPathComponent().appendingPathComponent("tmp")
+        record(try ordinaryTest(tmp.appendingPathComponent("Ordinary.dylib")))
+        record(try ordinaryTest(tmp.appendingPathComponent("Ordinary.framework/Ordinary")))
         let source=docs.deletingLastPathComponent().appendingPathComponent("tmp/Example.dylib")
         let input=try LabelDocument(source)
         let started=Date()
@@ -53,4 +56,24 @@ func integrationTests() async {
         record("FAIL: "+error.localizedDescription)
         try? results.write(to:docs.appendingPathComponent("engine-fail"),atomically:true,encoding:.utf8)
     }
+}
+
+func ordinaryTest(_ source:URL) throws -> String {
+    let original=try LabelDocument(source)
+    let pairs=[("Ordinary menu title","القائمة"),("Objective-C label","Settings"),("الخيارات المتقدمة","خيارات")]
+    var notes=[String]()
+    for (text,new) in pairs {
+        guard let label=original.labels.first(where:{$0.text==text}),let slot=label.literal else {
+            throw EngineFailure("Missing "+text+" in "+original.labels.prefix(20).map(\.text).joined(separator:" / "))
+        }
+        if text != "Ordinary menu title" && slot.lengths.isEmpty {throw EngineFailure("No CFString reference "+text)}
+        let preview=try original.preview(key:label.id,replacement:new)
+        let output=try original.commit(key:label.id,replacement:new,approved:hash(preview))
+        let check=try LabelDocument(output)
+        guard check.labels.contains(where:{$0.id==label.id && $0.text==new}),
+              (try? original.preview(key:label.id,replacement:String(repeating:"Z",count:slot.count+1)))==nil,
+              try LabelDocument(source).digest==original.digest else {throw EditError.unsafe}
+        notes.append(label.id+" → "+new)
+    }
+    return "PASS: "+source.lastPathComponent+" "+notes.joined(separator:", ")
 }

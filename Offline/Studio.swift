@@ -164,7 +164,10 @@ struct Home: View {
             items.removeAll { incoming.contains($0) }
             items.insert(contentsOf:result.added,at:0)
             message = result.failures.joined(separator:"\n")
-            if let first = result.added.first {
+            if let first = result.added.first(where:{url in
+                let parent=url.deletingLastPathComponent()
+                return parent.pathExtension.lowercased()=="framework" && parent.deletingPathExtension().lastPathComponent==url.lastPathComponent
+            }) ?? result.added.first {
                 open(first)
             } else {
                 status = result.failures.first ?? l("Folder contains no files","المجلد فارغ")
@@ -321,7 +324,7 @@ struct Home: View {
                     versions = Array(versions.prefix(index+1)) + [output]
                     open(output,at:index+1)
                 }
-            } label: {Label(l("Edit with a request or screenshot","تعديل بطلب أو لقطة شاشة"),systemImage:"bubble.left.and.text.bubble.right")}
+            } label: {Label(l("Edit strings","تعديل النصوص"),systemImage:"bubble.left.and.text.bubble.right")}
         }
         if let archive = r.archive {
             NavigationLink(l("Browse extractable members","عرض عناصر الأرشيف") + " (\(archive.entries.count))") {
