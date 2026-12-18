@@ -176,7 +176,10 @@ struct AIAssistantView: View {
                 }
             }
             .sheet(isPresented: $showingModelPicker) {
-                UnrestrictedDocumentPicker(isPresented: $showingModelPicker) { urls in
+                UnrestrictedDocumentPicker(
+                    isPresented: $showingModelPicker,
+                    initialDirectoryURL: nil
+                ) { urls in
                     guard let url = urls.first else {
                         modelError = "Files returned no model file. Select a GGUF model and try again."
                         return

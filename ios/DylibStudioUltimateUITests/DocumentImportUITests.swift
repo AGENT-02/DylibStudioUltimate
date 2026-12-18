@@ -52,30 +52,13 @@ final class DocumentImportUITests: XCTestCase {
     }
 
     private func selectFixture(named filename: String) {
-        let fixtureFolder = app.descendants(matching: .any)
-            .matching(NSPredicate(format: "label CONTAINS[c] %@", "ImportFixtures"))
-            .firstMatch
-        if !fixtureFolder.waitForExistence(timeout: 3) {
-            let browseButton = app.buttons["Browse"]
-            if browseButton.exists { browseButton.tap() }
-
-            let localStorage = app.descendants(matching: .any)
-                .matching(NSPredicate(format: "label CONTAINS[c] %@", "On My iPhone"))
-                .firstMatch
-            XCTAssertTrue(localStorage.waitForExistence(timeout: 10))
-            localStorage.tap()
-
-            let appDocuments = app.descendants(matching: .any)
-                .matching(NSPredicate(format: "label CONTAINS[c] %@", "Dylib Studio"))
-                .firstMatch
-            XCTAssertTrue(appDocuments.waitForExistence(timeout: 10))
-            appDocuments.tap()
-        } else {
-            fixtureFolder.tap()
+        let button = app.buttons[filename]
+        if button.waitForExistence(timeout: 10) {
+            button.tap()
+            return
         }
 
-        let fixture = app.descendants(matching: .any)
-            .matching(NSPredicate(format: "label CONTAINS[c] %@", filename))
+        let fixture = app.cells.containing(.staticText, identifier: filename)
             .firstMatch
         XCTAssertTrue(fixture.waitForExistence(timeout: 10))
         fixture.tap()

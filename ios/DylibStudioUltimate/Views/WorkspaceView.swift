@@ -166,7 +166,10 @@ struct WorkspaceView: View {
             }
             .navigationTitle(store.L("tab_workspace"))
             .sheet(isPresented: $showingImporter) {
-                UnrestrictedDocumentPicker(isPresented: $showingImporter) { urls in
+                UnrestrictedDocumentPicker(
+                    isPresented: $showingImporter,
+                    initialDirectoryURL: importUITestDirectory
+                ) { urls in
                     guard let selectedURL = urls.first else {
                         store.lastError = "No file was returned by Files. Select an item and try again."
                         return
@@ -180,5 +183,11 @@ struct WorkspaceView: View {
                 Text(sourceExportSummary.prefix(400))
             }
         }
+    }
+
+    private var importUITestDirectory: URL? {
+        guard ProcessInfo.processInfo.arguments.contains("--ui-testing-import-fixtures") else { return nil }
+        return FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("ImportFixtures", isDirectory: true)
     }
 }

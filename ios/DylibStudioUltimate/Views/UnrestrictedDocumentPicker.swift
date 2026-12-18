@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 
 struct UnrestrictedDocumentPicker: UIViewControllerRepresentable {
     @Binding var isPresented: Bool
+    let initialDirectoryURL: URL?
     let onSelection: ([URL]) -> Void
 
     func makeCoordinator() -> Coordinator {
@@ -13,6 +14,7 @@ struct UnrestrictedDocumentPicker: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
         let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.item], asCopy: true)
         picker.allowsMultipleSelection = false
+        picker.directoryURL = initialDirectoryURL
         picker.delegate = context.coordinator
         context.coordinator.retain(picker)
         return picker
