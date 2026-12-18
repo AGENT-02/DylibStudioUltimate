@@ -110,14 +110,15 @@ struct VisualTweakEditorView: View {
                             let tempURL = FileManager.default.temporaryDirectory
                                 .appendingPathComponent("repl_\(UUID().uuidString).png")
                             try data.write(to: tempURL, options: .atomic)
-                            defer { try FileManager.default.removeItem(at: tempURL) }
-                            return DylibStudioBridge.replaceImage(
+                            let result = DylibStudioBridge.replaceImage(
                                 inTarget: proj.workingBinaryPath,
                                 withReplacementImage: tempURL.path,
                                 outputPath: out.path,
                                 hintQuery: "menu",
                                 autoSelect: true
                             )
+                            try FileManager.default.removeItem(at: tempURL)
+                            return result
                         }
                     } catch {
                         statusMessage = "Image replacement failed: \(error.localizedDescription)"
