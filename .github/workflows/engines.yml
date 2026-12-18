@@ -1,0 +1,101 @@
+name: Engine Builder
+on:
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/engines.yml', 'scripts/build_ios_all.sh', 'scripts/download_deps.sh', 'native/**', 'cmake/**']
+permissions:
+  contents: read
+jobs:
+  build-ios-and-ipa:
+    name: Build and verify iOS engine slices
+    runs-on: macos-15
+    timeout-minutes: 120
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Select Xcode & install build toolchain
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+        run: |
+          set -eo pipefail
+          ls -d /Applications/Xcode*.app || true
+          xcodebuild -version
+          # Install meson & ninja via pip in seconds (avoids slow Intel Homebrew source builds)
+          python3 -m pip install --break-system-packages -q meson ninja || pip3 install --user -q meson ninja
+          export PATH="$HOME/Library/Python/3.12/bin:$HOME/Library/Python/3.11/bin:$HOME/.local/bin:$PATH"
+          echo "$HOME/Library/Python/3.12/bin" >> "$GITHUB_PATH"
+          echo "$HOME/Library/Python/3.11/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+          # Install only missing CLI tools via Homebrew bottles
+          MISSING=""
+          for tool in cmake pkg-config bison flex autoconf automake libtool; do
+            if ! command -v "$tool" >/dev/null 2>&1; then
+              MISSING="$MISSING $tool"
+            fi
+          done
+          if [[ -n "$MISSING" ]]; then
+            brew install $MISSING
+          fi
+
+      - name: Download pinned upstream native dependencies
+        run: |
+          chmod +x scripts/*.sh
+          ./scripts/download_deps.sh
+
+      - name: Cross-compile all native engines & build DylibStudioCore.xcframework (OS64 + SIMULATORARM64)
+        run: |
+          set -eo pipefail
+          ./scripts/build_ios_all.sh 2>&1 | tee build_native_ios.log
+
+      - name: Verify both ARM64 XCFramework slices
+        run: |
+          set -euo pipefail
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          import plistlib
+          import subprocess
+
+          root = Path("ios/Frameworks/DylibStudioCore.xcframework")
+          with (root / "Info.plist").open("rb") as f:
+              libraries = plistlib.load(f)["AvailableLibraries"]
+          variants = [lib.get("SupportedPlatformVariant") for lib in libraries]
+          if len(variants) != 2 or set(variants) != {None, "simulator"}:
+              raise SystemExit(f"Expected one device and one simulator slice; got {variants}")
+          for lib in libraries:
+              if lib["SupportedPlatform"] != "ios" or lib["SupportedArchitectures"] != ["arm64"]:
+                  raise SystemExit(f"Unexpected XCFramework platform or architecture: {lib}")
+              folder = root / lib["LibraryIdentifier"]
+              archive = folder / lib["LibraryPath"]
+              if not archive.is_file() or not archive.stat().st_size:
+                  raise SystemExit(f"Missing or empty static library: {archive}")
+              if not (folder / lib["HeadersPath"] / "dylib_studio_core.h").is_file():
+                  raise SystemExit(f"Missing public header for {folder}")
+              subprocess.run(["xcrun", "lipo", str(archive), "-verify_arch", "arm64"], check=True)
+              print(f"Verified {archive} ({archive.stat().st_size} bytes)")
+          PYTHON
+
+
+      - name: Record provenance
+        run: |
+          set -eu
+          mkdir engine
+          mv ios/Frameworks/DylibStudioCore.xcframework engine/
+          cp scripts/download_deps.sh engine/
+          for path in third_party/*/.git; do
+            if [ -e "$path" ]; then echo "$path $(git -C "$(dirname "$path")" rev-parse HEAD)"; fi
+          done > engine/revisions.txt
+          cd engine
+          echo "{\"version\":\"1.$GITHUB_RUN_NUMBER\",\"commit\":\"$GITHUB_SHA\",\"minIOS\":17,\"arch\":\"arm64\",\"platforms\":[\"iphoneos\",\"iphonesimulator\"]}" > manifest.json
+          find . -type f ! -name SHA256SUMS -exec shasum -a 256 {} + > SHA256SUMS
+          shasum -a 256 SHA256SUMS
+      - uses: actions/upload-artifact@v6
+        with:
+          name: StudioCore-v1
+          path: engine
+          retention-days: 90

@@ -1,5 +1,8 @@
 name: Native offline iOS
-on: [push, workflow_dispatch]
+on:
+  workflow_dispatch:
+  push:
+    paths: ["Offline/**", ".github/workflows/ios-build.yml"]
 permissions:
   contents: read
 jobs:
