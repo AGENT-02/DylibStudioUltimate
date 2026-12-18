@@ -72,7 +72,7 @@ struct BinaryImportService {
             let extractionDirectory = projectDirectory.appendingPathComponent("extracted", isDirectory: true)
             try FileManager.default.createDirectory(at: extractionDirectory, withIntermediateDirectories: true)
             let inspected = Self.parseNativeResult(
-                DylibStudioBridge.inspectArchive(sourceCopyURL.path),
+                DylibStudioBridge.inspectArchive(atPath: sourceCopyURL.path),
                 failureMessage: "This ZIP or IPA file could not be opened. Verify that it is a valid, unencrypted archive."
             )
             guard inspected["ok"] as? Bool == true else {
@@ -81,7 +81,7 @@ struct BinaryImportService {
             Self.logAndReport(0.48, "Safely extracting the selected archive", reportProgress)
             let extracted = Self.parseNativeResult(
                 DylibStudioBridge.extractArchiveSafely(
-                    atPath: sourceCopyURL.path,
+                    sourceCopyURL.path,
                     toDir: extractionDirectory.path,
                     maxBytes: 4 * 1024 * 1024 * 1024
                 ),
