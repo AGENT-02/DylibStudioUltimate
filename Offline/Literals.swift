@@ -31,7 +31,7 @@ enum LiteralIndex {
         let range:Range<Int>
         let address:UInt64
     }
-    static func read(_ d:Data) throws -> [LabelValue] {
+    static func read(_ d:Data, media:((Range<Int>)->Void)? = nil) throws -> [LabelValue] {
         let bad=EditError.unsafe
         func word(_ at:Int)->Int {
             d.withUnsafeBytes {Int(UInt32(littleEndian:$0.loadUnaligned(fromByteOffset:at,as:UInt32.self)))}
@@ -88,7 +88,8 @@ enum LiteralIndex {
                         let allowed=(segment==name(p+8) && word(s+60)==0 && word(s+64)&0x80000400==0)
                         let text=segment=="__TEXT" && ["__cstring","__ustring"].contains(section)
                         let cf=["__DATA","__DATA_CONST","__AUTH_CONST","__AUTH"].contains(segment) && section=="__cfstring"
-                        sections.append(Section(name:allowed && (text || cf) ? section : "",range:start..<start+Int(len),address:address))
+                        let assets=["__TEXT","__DATA","__DATA_CONST"].contains(segment) && ["__data","__const","__images","__assets","__image"].contains(section) && word(s+64)&255==0
+                        sections.append(Section(name:allowed && (text || cf || assets) ? section : "",range:start..<start+Int(len),address:address))
                     }
                 }
                 p+=length
@@ -98,6 +99,9 @@ enum LiteralIndex {
             for ranges in [segments,sections.map(\.range)] {
                 let ordered=ranges.sorted {$0.lowerBound<$1.lowerBound}
                 for (a,b) in zip(ordered,ordered.dropFirst()) where a.overlaps(b) {throw bad}
+            }
+            for section in sections where ["__data","__const","__images","__assets","__image"].contains(section.name) {
+                media?(section.range)
             }
             var references=[UInt64:[Int]]()
             for section in sections where section.name=="__cfstring" {
@@ -120,7 +124,7 @@ enum LiteralIndex {
                     while offset+step<=section.range.upperBound && (d[offset] != 0 || (wide && d[offset+1] != 0)) {offset+=step}
                     let count=offset-start
                     offset+=step
-                    guard count>0,count<=16384,offset<=section.range.upperBound else {continue}
+                    guard count>0,count<=4_000_000,offset<=section.range.upperBound else {continue}
                     let va=section.address &+ UInt64(start-section.range.lowerBound)
                     while next<targets.count && targets[next]<va {next+=1}
                     let records=references[va] ?? []

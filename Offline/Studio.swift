@@ -319,6 +319,13 @@ struct Home: View {
     @ViewBuilder func details(_ r: Report) -> some View {
         Section {
             NavigationLink {
+                ResourceBrowser(file:r.url,archive:r.archive,ar:ar) { output in
+                    items.insert(output,at:0)
+                    versions=Array(versions.prefix(index+1))+[output]
+                    open(output,at:index+1)
+                }
+            } label: {Label(l("Images & URLs","الصور والروابط"),systemImage:"photo.on.rectangle.angled")}
+            NavigationLink {
                 Assistant(file:r.url,ar:ar) { output in
                     items.insert(output,at:0)
                     versions = Array(versions.prefix(index+1)) + [output]

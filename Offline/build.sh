@@ -37,8 +37,8 @@ for sdk in ${1:-iphoneos iphonesimulator}; do
   sed -e 's/$(EXECUTABLE_NAME)/Studio/g' -e 's/$(PRODUCT_NAME)/Studio/g' -e 's/$(PRODUCT_BUNDLE_IDENTIFIER)/app.dylibstudio.ultimate/g' ios/DylibStudioUltimate/Resources/Info.plist > "$app/Info.plist"
   plutil -insert MinimumOSVersion -string 18.5 "$app/Info.plist"
   plutil -insert UIDeviceFamily -json '[1,2]' "$app/Info.plist"
-  plutil -replace CFBundleVersion -string 4 "$app/Info.plist"
-  plutil -replace CFBundleShortVersionString -string 1.1.1 "$app/Info.plist"
+  plutil -replace CFBundleVersion -string 5 "$app/Info.plist"
+  plutil -replace CFBundleShortVersionString -string 1.2.0 "$app/Info.plist"
   plutil -insert CFBundleDocumentTypes -json '[{"CFBundleTypeName":"Studio file","CFBundleTypeRole":"Viewer","LSHandlerRank":"Alternate","LSItemContentTypes":["public.data"]}]' "$app/Info.plist"
   plutil -insert CFBundleSupportedPlatforms -json "[\"$platform\"]" "$app/Info.plist"
   plutil -convert binary1 "$app/Info.plist"
@@ -65,15 +65,17 @@ for sdk in ${1:-iphoneos iphonesimulator}; do
     xcrun --sdk iphoneos clang -dynamiclib -target arm64-apple-ios18.5 Offline/Menu.c -o "$dir/tmp/Example.dylib"
     xcrun --sdk iphoneos clang -dynamiclib -target arm64e-apple-ios18.5 Offline/Menu.c -o "$dir/tmp/ExampleE.dylib"
     mkdir -p "$dir/tmp/Ordinary.framework"
+    python3 Offline/ResourceFixtures.py "$dir/tmp"
     printf preserved > "$dir/tmp/Ordinary.framework/resource.txt"
-    xcrun --sdk iphoneos clang -dynamiclib -target arm64-apple-ios18.5 -framework Foundation Offline/Ordinary.m -o "$dir/tmp/Ordinary.dylib"
-    xcrun --sdk iphoneos clang -dynamiclib -target arm64e-apple-ios18.5 -framework Foundation Offline/Ordinary.m -o "$dir/tmp/Ordinary.framework/Ordinary"
+    xcrun --sdk iphoneos clang -dynamiclib -target arm64-apple-ios18.5 -framework Foundation -include "$dir/tmp/ImageData.h" -Wl,-sectcreate,__TEXT,__images,"$dir/tmp/Icon.png" Offline/Ordinary.m -o "$dir/tmp/Ordinary.dylib"
+    xcrun --sdk iphoneos clang -dynamiclib -target arm64e-apple-ios18.5 -framework Foundation -include "$dir/tmp/ImageData.h" -Wl,-sectcreate,__TEXT,__images,"$dir/tmp/Icon.png" Offline/Ordinary.m -o "$dir/tmp/Ordinary.framework/Ordinary"
     python3 - "$dir/tmp" <<'PY'
 import sys,zipfile,pathlib
 root=pathlib.Path(sys.argv[1])
 with zipfile.ZipFile(root/'Package.ipa','w',8) as z:
     z.write(root/'Example.dylib','Payload/Fixture.app/Example.dylib')
-    z.writestr('Payload/Fixture.app/menu.json',b'{"title":"Settings"}')
+    z.writestr('Payload/Fixture.app/menu.json',b'{"title":"Settings","site":"https://example.org"}')
+    z.write(root/'Icon.png','Payload/Fixture.app/Icon.png')
 PY
     xcrun simctl launch --stdout="$dir/tmp/console.log" --stderr="$dir/tmp/stderr.log" "$id" app.dylibstudio.ultimate --self-test
     for i in {1..120}; do

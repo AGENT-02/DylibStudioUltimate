@@ -1,4 +1,4 @@
-# Dylib Studio Ultimate 1.1.1 • iOS engineering preview
+# Dylib Studio Ultimate 1.2.0 • iOS engineering preview
 
 ## Getting the iPhone app
 
@@ -35,8 +35,14 @@ Tap Open one file and select an item. For multiple resources use Import multiple
 | Assistant | Deterministic Arabic and English commands, optional Apple on-device extraction and explanation, optional imported GGUF text weights with supplied SHA-256, manual approval | No bundled model weights, remote model store, general autonomous agent, or tested model quality |
 | Vision | OCR selection, screenshot crop, perceptual hash and available Vision feature distance for up to 50 images | Manual selection. No automatic proof that the app displays a given resource |
 | Text | ARM64 and ARM64e __cstring and __ustring in thin and FAT32 images, recognized CFString lengths, top-level JSON and plist labels, strings dictionaries and reserved __DATA,__ui_title fields | Ordinary literals support equal or shorter encoded data. Byte CFStrings require ASCII. Longer text needs reserved capacity or a structured resource. Shared uses and unrecognized references require manual checks. No general relocation, selector edits or automatic translation |
-| Resources | Matching-dimension and alpha PNG/JPEG copies, accentColor picker, verified simple ZIP32 resource replacement | No CAR editing, encrypted packages, ZIP64, descriptor-based repacking, automatic signature repair, general embedded images or WebP writing |
+| Resources | Matching-dimension and alpha PNG/JPEG copies, accentColor picker, verified simple ZIP32 resource replacement | No CAR editing, encrypted packages, ZIP64, descriptor-based repacking, automatic signature repair or WebP writing |
 | Professional tools | Byte preview and search, assembly round-trip preview, binary and archive comparison, crash analysis, report search | No executable hex/assembly patching, general dependency rewriting or automatic migration |
 | Crypto | SHA-256, AES-GCM, ChaCha20-Poly1305, bounded decoding chain and crypto indicators | Key required. No universal decryption, RSA editor, automatic key recovery or DRM features |
 | Workspace | Three detail levels, RTL controls, app lock, separate copies, session undo/redo and latest saved chain | Some diagnostics English only. No complete project database, persistent archive association or cloud backup |
 | Tests | See each run’s results.txt for exact passes and failures. Includes controlled Apple ARM64 and ARM64e binaries and resource fixtures | Fixture coverage does not demonstrate accuracy on arbitrary binaries. No device benchmark |
+
+### Images and URLs
+
+Open **Images & URLs** after importing the binary, framework folder, IPA or ZIP. Choose an image, pick a replacement from Photos or Files, check the center crop and save a new copy. The URL tab handles standalone HTTP and HTTPS values in supported string literals and top-level plist, JSON and strings dictionaries. Validation is local and never contacts the endpoint. Shared values can affect multiple screens.
+
+Supported embedded images include complete PNG and JPEG streams in selected regular data sections and recognized Base64 literals. Replacements must fit the original storage. Separate files can grow. Image metadata and exact compression settings may change. Catalog scanning is limited to 256 MiB of input and 1,000 results. Compiled asset catalogs, arbitrary compressed assets and constructed URLs are outside this workflow.

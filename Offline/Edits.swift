@@ -120,7 +120,7 @@ struct LabelDocument {
             values=dictionary; field=nil
             let keys=Set(["title","menutitle","menu_title","label","subtitle","buttontext","accentcolor","font","cfbundledisplayname","cfbundlename"])
             labels=dictionary.keys.sorted().compactMap { key in
-                guard let value=dictionary[key] as? String,ext=="strings" || keys.contains(key.lowercased()) else {return nil}
+                guard let value=dictionary[key] as? String,ext=="strings" || keys.contains(key.lowercased()) || value.lowercased().hasPrefix("https://") || value.lowercased().hasPrefix("http://") || value.hasPrefix("data:image/") else {return nil}
                 return LabelValue(id:key,text:value)
             }
         } else {
@@ -135,7 +135,7 @@ struct LabelDocument {
     }
     func preview(key:String, replacement:String) throws -> Data {
         guard let original=labels.first(where:{$0.id==key}),!replacement.isEmpty,
-              replacement != original.text,!replacement.contains("\0"),replacement.utf8.count<=16384 else {throw EditError.invalid}
+              replacement != original.text,!replacement.contains("\0"),replacement.utf8.count<=max(16384,original.text.utf8.count) else {throw EditError.invalid}
         var result=bytes
         if let literal=original.literal {
             try literal.write(replacement,to:&result)

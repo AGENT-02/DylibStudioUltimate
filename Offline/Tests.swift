@@ -13,6 +13,8 @@ func integrationTests() async {
         let tmp=docs.deletingLastPathComponent().appendingPathComponent("tmp")
         record(try ordinaryTest(tmp.appendingPathComponent("Ordinary.dylib")))
         record(try ordinaryTest(tmp.appendingPathComponent("Ordinary.framework/Ordinary")))
+        try testResources(tmp)
+        record("PASS: binary URL replacement, rejection of oversized URLs, embedded PNG replacement, Base64 discovery, framework logo, IPA image and longer config URL")
         let source=docs.deletingLastPathComponent().appendingPathComponent("tmp/Example.dylib")
         let input=try LabelDocument(source)
         let started=Date()
@@ -80,4 +82,45 @@ func ordinaryTest(_ source:URL) throws -> String {
         notes.append(label.id+" → "+new)
     }
     return "PASS: "+source.lastPathComponent+" "+notes.joined(separator:", ")
+}
+
+func testResources(_ tmp:URL) throws {
+    let image=try Picture(tmp.appendingPathComponent("New.png"))
+    let source=tmp.appendingPathComponent("Ordinary.dylib")
+    let catalog=try ResourceCatalog(source,archive:nil)
+    guard let item=catalog.items.first(where:{if case .embedded=$0.location {return true};return false}),
+          catalog.items.contains(where:{if case .base64=$0.location {return true};return false}),
+          let link=catalog.items.first(where:{$0.link=="https://example.org/old/project"}) else {throw EngineFailure("Missing embedded resource or URL")}
+    let before=try catalog.read(item)
+    let result=try catalog.prepare(item,link:"",picture:image)
+    let file=try catalog.save(item,preview:result)
+    guard case .embedded(let span)=item.location,
+          result.count==before.count,try Data(contentsOf:file)==result,
+          result[..<span.lowerBound]==before[..<span.lowerBound],result[span.upperBound...]==before[span.upperBound...],
+          try Picture(data:Data(result[span])).image.width==64,
+          try Data(contentsOf:source)==before else {throw EditError.unsafe}
+    let url="https://example.net/new"
+    let changed=try catalog.prepare(link,link:url,picture:nil)
+    let saved=try catalog.save(link,preview:changed)
+    guard try ResourceCatalog(saved,archive:nil).items.contains(where:{$0.link==url}),
+          (try? catalog.prepare(link,link:"https://example.net/"+String(repeating:"x",count:50),picture:nil))==nil,
+          !ResourceItem.valid("file:///private") else {throw EditError.invalid}
+    let framework=tmp.appendingPathComponent("Ordinary.framework/Ordinary")
+    let bundle=try ResourceCatalog(framework,archive:nil)
+    guard let logo=bundle.items.first(where:{$0.path=="Logo.png"}) else {throw EditError.unsafe}
+    let first=try Picture(tmp.appendingPathComponent("Icon.png"))
+    let replacement=try bundle.prepare(logo,link:"",picture:first)
+    let bundleCopy=try bundle.save(logo,preview:replacement)
+    guard try Data(contentsOf:bundleCopy)==Data(contentsOf:framework),
+          try Data(contentsOf:bundleCopy.deletingLastPathComponent().appendingPathComponent("Logo.png"))==replacement else {throw EditError.changed}
+    let ipa=tmp.appendingPathComponent("Package.ipa")
+    let package=try ResourceCatalog(ipa,archive:Archive(Data(contentsOf:ipa)))
+    guard let icon=package.items.first(where:{$0.path.hasSuffix("Icon.png")}),
+          let site=package.items.first(where:{$0.link=="https://example.org"}) else {throw EditError.invalid}
+    let newIcon=try package.prepare(icon,link:"",picture:image)
+    let output=try package.save(icon,preview:newIcon)
+    let checked=try Archive(Data(contentsOf:output))
+    guard let member=checked.entries.first(where:{$0.name==icon.path}),try checked.content(member)==newIcon else {throw EditError.unsafe}
+    let config=try package.prepare(site,link:"https://example.org/longer/path",picture:nil)
+    _=try package.save(site,preview:config)
 }

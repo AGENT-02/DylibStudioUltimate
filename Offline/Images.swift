@@ -9,7 +9,13 @@ struct Picture {
     init(crop:CGImage) { image=crop;type=UTType.png.identifier }
     var hasAlpha:Bool { [.first,.last,.premultipliedFirst,.premultipliedLast,.alphaOnly].contains(image.alphaInfo) }
     init(_ url: URL) throws {
-        guard let src = CGImageSourceCreateWithURL(url as CFURL,nil),
+        try self.init(source:CGImageSourceCreateWithURL(url as CFURL,nil))
+    }
+    init(data:Data) throws {
+        try self.init(source:CGImageSourceCreateWithData(data as CFData,nil))
+    }
+    private init(source:CGImageSource?) throws {
+        guard let src=source,
               CGImageSourceGetCount(src) == 1,
               let kind = CGImageSourceGetType(src) as String?,
               [UTType.png.identifier,UTType.jpeg.identifier].contains(kind),
@@ -125,4 +131,17 @@ func visualMatches(_ ref:Picture, candidates:[URL]) throws -> [URL:Float] {
         }
     }
     return scores
+}
+
+extension Picture {
+    init(imported bytes:Data) throws {
+        guard bytes.count<=64*1024*1024,
+              let src=CGImageSourceCreateWithData(bytes as CFData,nil),
+              CGImageSourceGetCount(src)==1,
+              let image=CGImageSourceCreateThumbnailAtIndex(src,0,[
+                kCGImageSourceCreateThumbnailFromImageAlways:true,
+                kCGImageSourceCreateThumbnailWithTransform:true,
+                kCGImageSourceThumbnailMaxPixelSize:4096] as CFDictionary) else {throw EditError.invalid}
+        self.init(crop:image)
+    }
 }
