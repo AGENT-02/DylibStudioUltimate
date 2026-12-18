@@ -105,6 +105,7 @@ jobs:
             -derivedDataPath "$DERIVED_DATA_PATH" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
+            ENABLE_TESTABILITY=YES \
             ARCHS="$SIM_ARCH" \
             2>&1 | tee simulator_build_for_testing.log
           xcodebuild test-without-building \
@@ -115,6 +116,7 @@ jobs:
             -resultBundlePath dist/SimulatorTests.xcresult \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
+            ENABLE_TESTABILITY=YES \
             ARCHS="$SIM_ARCH" \
             2>&1 | tee simulator_tests.log
 
