@@ -84,7 +84,7 @@ actor Analyzer {
         guard let c=result["raw_ghidra_c"] as? String,c.contains("{"),c.contains("}"),
               (result["address_int"] as? NSNumber)?.uint64Value==va else {throw EngineFailure("Unresolved Ghidra output")}
         var views=["C":c]
-        for (label,key) in [("Assembly","arm64_asm"),("P-code","sleigh_pcode"),("Annotated","annotated_c_with_offsets"),("IR","ir_esil"),("Objective-C style","objc_style"),("Swift style","swift_style")] {
+        for (label,key) in [("Assembly","arm64_asm"),("P-code","sleigh_pcode"),("Annotated","annotated_c_with_offsets"),("IR","ir_esil"),("Objective-C style","objc_style")] {
             if let text=result[key] as? String,!text.isEmpty {views[label]=text}
         }
         for key in ["cfg","xrefs_to","xrefs_from"] {
@@ -137,7 +137,37 @@ actor Analyzer {
         } catch {try? fm.removeItem(at:dest);throw error}
     }
     func compare(_ first:URL,_ second:URL) throws -> String {
-        try pretty(decoded(ds_compare_binaries_json(first.path,second.path)))
+        let a=try Data(contentsOf:first,options:.mappedIfSafe)
+        let b=try Data(contentsOf:second,options:.mappedIfSafe)
+        var result:[String:Any]=["originalSHA256":hash(a),"otherSHA256":hash(b),"originalBytes":a.count,"otherBytes":b.count]
+        if ["zip","ipa"].contains(first.pathExtension.lowercased()) {
+            let lhs=try Archive(a),rhs=try Archive(b)
+            func index(_ archive:Archive) throws -> [String:String] {
+                var entries=[String:String]()
+                for item in archive.entries {
+                    guard entries[item.name]==nil else {throw EditError.ambiguous}
+                    entries[item.name]=String(item.size)+"-"+String(item.crc)
+                }
+                return entries
+            }
+            let left=try index(lhs),right=try index(rhs)
+            result["scope"]="Extractable members only. Central directory CRC and length comparison."
+            result["changed"]=left.keys.filter {right[$0] != nil && left[$0] != right[$0]}.sorted()
+            result["added"]=right.keys.filter {left[$0]==nil}.sorted()
+            result["removed"]=left.keys.filter {right[$0]==nil}.sorted()
+        } else if a.prefix(4)==Data([0xcf,0xfa,0xed,0xfe]) || a.prefix(4)==Data([0xca,0xfe,0xba,0xbe]) {
+            result["machO"]=try decoded(ds_compare_binaries_json(first.path,second.path))
+        }
+        let common=min(a.count,b.count)
+        var count=abs(a.count-b.count)
+        var offsets=[Int]()
+        for i in 0..<common where a[i] != b[i] {
+            count+=1
+            if offsets.count<128 {offsets.append(i)}
+        }
+        result["differentBytePositions"]=count
+        result["firstDifferingOffsets"]=offsets
+        return try pretty(result)
     }
     func metadata(_ file:URL,_ tool:String) throws -> String {
         let path=file.path
@@ -147,6 +177,12 @@ actor Analyzer {
         case "Swift":return try pretty(decoded(ds_swift_recover_json(path)))
         case "Crypto":return try pretty(decoded(ds_crypto_analyze_json(path,4096)))
         case "Strings":return try pretty(decoded(ds_strings_extract_json(path,4)))
+        case "Decode":
+            let input=try Data(contentsOf:file,options:.mappedIfSafe)
+            guard !input.isEmpty,input.count<=4*1024*1024 else {throw EditError.unsupported}
+            return try input.withUnsafeBytes { raw in
+                try pretty(decoded(ds_encoding_decode_chain_json(raw.bindMemory(to:CChar.self).baseAddress,raw.count,6)))
+            }
         case "Archive":return try pretty(decoded(ds_archive_inspect_json(path)))
         default:throw EditError.invalid
         }

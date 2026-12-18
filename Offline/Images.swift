@@ -6,6 +6,8 @@ import UniformTypeIdentifiers
 struct Picture {
     let image: CGImage
     let type: String
+    init(crop:CGImage) { image=crop;type=UTType.png.identifier }
+    var hasAlpha:Bool { [.first,.last,.premultipliedFirst,.premultipliedLast,.alphaOnly].contains(image.alphaInfo) }
     init(_ url: URL) throws {
         guard let src = CGImageSourceCreateWithURL(url as CFURL,nil),
               CGImageSourceGetCount(src) == 1,
@@ -38,6 +40,7 @@ struct Picture {
     func replacing(_ target: URL) throws -> URL {
         let old = try Picture(target)
         guard old.image.width == image.width,old.image.height == image.height else {throw ImageIssue.size}
+        guard old.hasAlpha==hasAlpha else {throw ImageIssue.alpha}
         let dir = docs.appendingPathComponent(UUID().uuidString)
         try fm.createDirectory(at:dir,withIntermediateDirectories:true)
         let url = dir.appendingPathComponent(target.lastPathComponent)
@@ -48,15 +51,20 @@ struct Picture {
             guard CGImageDestinationFinalize(dest) else {throw CocoaError(.fileWriteUnknown)}
             try (bytes as Data).write(to:url,options:.atomic)
             let check = try Picture(url)
-            guard check.type == old.type, check.image.width == image.width, check.image.height == image.height,
+            guard check.hasAlpha==old.hasAlpha, check.type == old.type, check.image.width == image.width, check.image.height == image.height,
                   try hash(Data(contentsOf:url)) == hash(bytes as Data) else {throw CocoaError(.fileWriteUnknown)}
             return url
         } catch {try? fm.removeItem(at:dir);throw error}
     }
 }
 enum ImageIssue: LocalizedError {
-    case size
-    var errorDescription: String? {"Pixel dimensions must match. يجب تطابق أبعاد الصورة"}
+    case size,alpha
+    var errorDescription: String? {
+        switch self {
+        case .size:return "Pixel dimensions must match. يجب تطابق أبعاد الصورة"
+        case .alpha:return "Alpha channels must match. يجب تطابق قناة الشفافية"
+        }
+    }
 }
 func imageTest() throws {
     let dir = fm.temporaryDirectory

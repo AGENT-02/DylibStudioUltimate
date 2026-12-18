@@ -15,3 +15,15 @@ jobs:
             if [[ -d "$dev" ]]; then export DEVELOPER_DIR="$dev"; fi
           done
           xcrun --sdk iphonesimulator swiftc -typecheck -swift-version 5 -parse-as-library -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" -target arm64-apple-ios17.0-simulator -import-objc-header Offline/API.h Offline/*.swift
+      - run: |
+          set -eu
+          python3 - <<'PY'
+          import zipfile
+          with zipfile.ZipFile('/tmp/suite.zip','w',8) as z:
+              z.writestr('Payload/Example.app/title','Menu')
+              z.writestr('Payload/Example.app/other','second file')
+          PY
+          clang++ -std=c++17 -c Offline/Engine.cpp -o /tmp/e.o
+          swiftc -parse-as-library -import-objc-header Offline/API.h Offline/{Edits,Archive,Checks/PackageTest}.swift /tmp/e.o -lc++ -lz -o /tmp/check
+          /tmp/check
+          unzip -t /tmp/output.zip

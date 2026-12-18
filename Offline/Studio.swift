@@ -182,7 +182,12 @@ struct Home: View {
     }
     func open(_ url: URL, at position:Int? = nil, from member:MemberOrigin? = nil) {
         status = l("Reading ","جارٍ فتح ") + url.lastPathComponent
-        work({try Report(url)}) { value in
+        let chain=versions
+        work({
+            let value=try Report(url)
+            if let position,chain.count>1 {try VersionHistory.store(chain,position)}
+            return value
+        }) { value in
             status = l("Opened ","تم فتح ") + url.lastPathComponent
             matches = [:]; ocr = ""; report = value
             draft = value.editable ?? ""
@@ -221,6 +226,15 @@ struct Home: View {
                     Button {search = "";refresh()} label: {
                         Label(l("Refresh local files","تحديث الملفات المحلية"),systemImage:"arrow.clockwise")
                     }
+                    if fm.fileExists(atPath:VersionHistory.record.path) {
+                        Button {
+                            work({try VersionHistory.load()}) { saved in
+                                origin=nil
+                                versions=saved.0
+                                open(saved.0[saved.1],at:saved.1)
+                            }
+                        } label:{Label(l("Resume latest edit history","استئناف سجل التعديلات الأخير"),systemImage:"clock.arrow.circlepath")}
+                    }
                     NavigationLink(l("Engines & models","المحركات والنماذج")) { Center(ar:ar) }
                     if busy {ProgressView()}
                     if !status.isEmpty {Text(status).font(.callout).textSelection(.enabled)}
@@ -256,6 +270,9 @@ struct Home: View {
             Section(l("Image tools","أدوات الصور")) {
                 Image(decorative:picture.image,scale:1).resizable().scaledToFit().frame(maxHeight:200)
                 Text("\(picture.image.width) × \(picture.image.height) • \(picture.type)")
+                NavigationLink(l("Find an icon in this screenshot","تحديد أيقونة في لقطة الشاشة")) {
+                    VisualSearch(pic:picture,items:items.filter {$0 != r.url && ["png","jpg","jpeg"].contains($0.pathExtension.lowercased())},ar:ar) {open($0)}
+                }
                 Button(l("Read text with Vision","قراءة النص")) {
                     work({try picture.recognize()}) {ocr = $0.isEmpty ? l("No text found","لا يوجد نص") : $0}
                 }
@@ -335,6 +352,11 @@ struct Home: View {
                     } message: {Text("\(base.utf8.count) → \(draft.utf8.count) bytes")}
             }
             if versions.count > 1 {
+                Menu(l("Versions","الإصدارات")) {
+                    ForEach(versions.indices,id:\.self) { i in
+                        Button((i==0 ? l("Original","الأصل") : l("Edit ","تعديل ")+String(i))+(i==index ? " ✓" : "")) {open(versions[i],at:i)}
+                    }
+                }
                 Button(l("Undo saved edit","تراجع")) {open(versions[index-1],at:index-1)}.disabled(index==0)
                 Button(l("Redo","إعادة")) {open(versions[index+1],at:index+1)}.disabled(index+1>=versions.count)
             } else if r.editable == nil && r.picture == nil {

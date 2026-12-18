@@ -145,8 +145,21 @@ struct Assistant: View {
         Section(l("Review","المراجعة")) {
             Text(selected.id).font(.caption)
             Text(selected.text).strikethrough()
+            if selected.id.lowercased()=="accentcolor" && selected.text.hasPrefix("#") && selected.text.count==7 {
+                ColorPicker(l("Accent color","لون التمييز"),selection:Binding(get:{
+                    let s=replacement.isEmpty ? selected.text : replacement
+                    let n=Int(s.dropFirst(),radix:16) ?? 0
+                    return Color(red:Double(n>>16 & 255)/255,green:Double(n>>8 & 255)/255,blue:Double(n & 255)/255)
+                },set:{ color in
+                    var red:CGFloat=0,green:CGFloat=0,blue:CGFloat=0,alpha:CGFloat=0
+                    if UIColor(color).getRed(&red,green:&green,blue:&blue,alpha:&alpha) {
+                        func byte(_ c:CGFloat)->Int {Int((min(1,max(0,c))*255).rounded())}
+                        replacement=String(format:"#%02X%02X%02X",byte(red),byte(green),byte(blue))
+                    }
+                }),supportsOpacity:false)
+            }
             TextField(l("New value","القيمة الجديدة"),text:$replacement,axis:.vertical)
-                .foregroundStyle(.purple).onChange(of:replacement) {_ in approval=nil}
+                .foregroundStyle(.purple).onChange(of:replacement) {_,_ in approval=nil}
             if let approved=approval {
                 Text(l("Reparsed successfully. Binary changes require re-signing.","تم التحقق. يجب إعادة توقيع الملف الثنائي."))
                 Button(l("Approve and save copy","موافقة وحفظ نسخة")) {

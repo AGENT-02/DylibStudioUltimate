@@ -82,6 +82,11 @@ struct Center:View {
         Form {
             Section("ARM64 • ARM64e") {
                 Text((try? consume(ds_engine_version())) ?? "Unavailable")
+                ForEach(["manifest.json","revisions.txt"],id:\.self) { name in
+                    if let url=Bundle.main.url(forResource:name,withExtension:nil),let text=try? String(contentsOf:url,encoding:.utf8) {
+                        NavigationLink(name) {Evidence(text:text)}
+                    }
+                }
                 Button(l("Test assembler and decoder","اختبار التجميع والتحليل")) {run {try nativeCheck()}}
             }
             Section("GGUF • llama.cpp") {
@@ -141,12 +146,12 @@ struct LockedWorkspace: View {
                 }
             } else {Home()}
         }
-        .onChange(of:phase) { value in
+        .onChange(of:phase) { _,value in
             if value == .background {
                 unlocked=false
                 Task {try? await LocalModel.shared.unload(remove:false)}
             }
         }
-        .onChange(of:protect) {value in unlocked=value}
+        .onChange(of:protect) {_,value in unlocked=value}
     }
 }

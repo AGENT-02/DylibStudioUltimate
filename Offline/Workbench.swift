@@ -85,7 +85,7 @@ struct Workbench:View {
                 analysis
             }
             Section(l("Inspect","فحص")) {
-                ForEach(["Mach-O","Objective-C","Swift","Crypto","Strings","Archive"],id:\.self) { name in
+                ForEach(["Mach-O","Objective-C","Swift","Crypto","Strings","Archive","Decode"],id:\.self) { name in
                     Button(name) {show(name) {try await engine.metadata(r.url,name)}}
                 }
                 Menu(l("Compare with","مقارنة مع")) {
@@ -131,7 +131,7 @@ struct Workbench:View {
                 Text(l("Quick","سريع")).tag(0)
                 Text(l("Deep","عميق")).tag(1)
                 Text(l("Maximum","أقصى")).tag(2)
-            }.pickerStyle(.segmented).onChange(of:level) {_ in functions=[];output=nil}
+            }.pickerStyle(.segmented).onChange(of:level) {_,_ in functions=[];output=nil}
             Button(l("Discover functions","اكتشاف الدوال")) {
                 run {
                     let list=try await engine.load(r.url,r.digest,level)
