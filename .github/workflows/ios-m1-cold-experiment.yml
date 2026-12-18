@@ -1,0 +1,250 @@
+name: iOS M1 cold-build experiment
+
+# A push to this scratch branch is the only trigger. Use [run-ui-tests] in
+# the head commit message to opt into the same document-picker UI tests.
+on:
+  push:
+    branches: [ experiment/ios-m1-cold-build ]
+
+permissions:
+  contents: read
+
+jobs:
+  build-ios-and-ipa:
+    name: Cold-build device and simulator on Apple Silicon
+    runs-on: macos-15
+    env:
+      PIP_NO_CACHE_DIR: "1"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Record runner and verify a cold checkout
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          test ! -e build/ios
+          test ! -e third_party
+          test ! -e ios/Frameworks/DylibStudioCore.xcframework
+          mkdir -p dist
+          {
+            printf 'App commit: %s\n' "$GITHUB_SHA"
+            printf 'Runner image: %s %s\n' "${ImageOS:-unknown}" "${ImageVersion:-unknown}"
+            printf 'Architecture: %s; logical CPUs: %s; RAM bytes: %s\n' \
+              "$(uname -m)" "$(sysctl -n hw.ncpu)" "$(sysctl -n hw.memsize)"
+            sw_vers
+            xcodebuild -version
+            xcrun --sdk iphoneos --show-sdk-version
+            xcrun --sdk iphonesimulator --show-sdk-version
+            df -h .
+          } | tee dist/cold-build-environment.txt
+
+      - name: Select Xcode & install native build toolchain
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+        run: |
+          set -eo pipefail
+          ls -d /Applications/Xcode*.app || true
+          xcodebuild -version
+          # Install meson & ninja via pip in seconds (avoids slow Intel Homebrew source builds)
+          python3 -m pip install --break-system-packages -q meson ninja || pip3 install --user -q meson ninja
+          export PATH="$HOME/Library/Python/3.12/bin:$HOME/Library/Python/3.11/bin:$HOME/.local/bin:$PATH"
+          echo "$HOME/Library/Python/3.12/bin" >> "$GITHUB_PATH"
+          echo "$HOME/Library/Python/3.11/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+          # Install only missing CLI tools via Homebrew bottles
+          MISSING=""
+          for tool in cmake pkg-config bison flex autoconf automake libtool; do
+            if ! command -v "$tool" >/dev/null 2>&1; then
+              MISSING="$MISSING $tool"
+            fi
+          done
+          if [[ -n "$MISSING" ]]; then
+            brew install $MISSING
+          fi
+
+          cmake --version && ninja --version && meson --version
+
+      - name: Install XcodeGen
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+        run: |
+          set -eo pipefail
+          xcodebuild -version
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            curl -sL "https://github.com/yonaskolb/XcodeGen/releases/download/2.42.0/xcodegen.zip" -o /tmp/xcodegen.zip
+            unzip -qo /tmp/xcodegen.zip -d /tmp/xcodegen_bin
+            chmod +x /tmp/xcodegen_bin/xcodegen/bin/xcodegen
+            sudo ln -sf /tmp/xcodegen_bin/xcodegen/bin/xcodegen /usr/local/bin/xcodegen
+          fi
+          xcodegen --version
+
+      - name: Download pinned upstream native dependencies
+        run: |
+          set -eo pipefail
+          chmod +x scripts/*.sh
+          ./scripts/download_deps.sh 2>&1 | tee dist/cold-build-dependencies.txt
+
+      - name: Cross-compile all native engines & build DylibStudioCore.xcframework (OS64 + SIMULATORARM64)
+        run: |
+          set -eo pipefail
+          /usr/bin/time -p ./scripts/build_ios_all.sh 2>&1 | tee build_native_ios.log
+
+      - name: Verify both ARM64 XCFramework slices
+        run: |
+          set -euo pipefail
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          import plistlib
+          import subprocess
+
+          root = Path("ios/Frameworks/DylibStudioCore.xcframework")
+          with (root / "Info.plist").open("rb") as f:
+              libraries = plistlib.load(f)["AvailableLibraries"]
+          variants = [lib.get("SupportedPlatformVariant") for lib in libraries]
+          if len(variants) != 2 or set(variants) != {None, "simulator"}:
+              raise SystemExit(f"Expected one device and one simulator slice; got {variants}")
+          for lib in libraries:
+              if lib["SupportedPlatform"] != "ios" or lib["SupportedArchitectures"] != ["arm64"]:
+                  raise SystemExit(f"Unexpected XCFramework platform or architecture: {lib}")
+              folder = root / lib["LibraryIdentifier"]
+              archive = folder / lib["LibraryPath"]
+              if not archive.is_file() or not archive.stat().st_size:
+                  raise SystemExit(f"Missing or empty static library: {archive}")
+              if not (folder / lib["HeadersPath"] / "dylib_studio_core.h").is_file():
+                  raise SystemExit(f"Missing public header for {folder}")
+              subprocess.run(["xcrun", "lipo", "-verify_arch", "arm64", str(archive)], check=True)
+              print(f"Verified {archive} ({archive.stat().st_size} bytes)")
+          PYTHON
+
+      - name: Generate Xcode project with XCFramework & SLEIGH specs
+        run: |
+          set -eo pipefail
+          cd ios
+          xcodegen generate --spec project.yml
+
+      - name: Build XCTest targets & run unit tests on iOS Simulator
+        run: |
+          set -eo pipefail
+          SIM_ID=$(xcrun simctl list devices available -j | python3 -c '
+          import sys, json
+          d = json.load(sys.stdin)["devices"]
+          for rt, devs in sorted(d.items(), reverse=True):
+              if "iOS" in rt:
+                  for dev in devs:
+                      if "iPhone" in dev["name"] and dev.get("isAvailable"):
+                          print(dev["udid"]); sys.exit(0)
+          ')
+          echo "Using iOS Simulator UDID: $SIM_ID"
+          SIM_ARCH="$(uname -m)"
+          if [[ "$SIM_ARCH" != "arm64" ]]; then SIM_ARCH="x86_64"; fi
+          echo "Using iOS Simulator architecture: $SIM_ARCH"
+          DERIVED_DATA_PATH="$RUNNER_TEMP/DylibStudioUltimateDerivedData"
+          xcodebuild build-for-testing \
+            -project ios/DylibStudioUltimate.xcodeproj \
+            -scheme DylibStudioUltimate \
+            -destination "platform=iOS Simulator,id=$SIM_ID" \
+            -derivedDataPath "$DERIVED_DATA_PATH" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            ENABLE_TESTABILITY=YES \
+            ARCHS="$SIM_ARCH" \
+            2>&1 | tee simulator_build_for_testing.log
+          xcodebuild test-without-building \
+            -project ios/DylibStudioUltimate.xcodeproj \
+            -scheme DylibStudioUltimate \
+            -destination "platform=iOS Simulator,id=$SIM_ID" \
+            -derivedDataPath "$DERIVED_DATA_PATH" \
+            -resultBundlePath dist/SimulatorTests.xcresult \
+            -only-testing:DylibStudioUltimateTests \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            ENABLE_TESTABILITY=YES \
+            ARCHS="$SIM_ARCH" \
+            2>&1 | tee simulator_tests.log
+
+      - name: Run document-picker UI regression tests (opt-in)
+        if: contains(github.event.head_commit.message, '[run-ui-tests]')
+        run: |
+          set -eo pipefail
+          SIM_ID=$(xcrun simctl list devices available -j | python3 -c '
+          import sys, json
+          d = json.load(sys.stdin)["devices"]
+          for rt, devs in sorted(d.items(), reverse=True):
+              if "iOS" in rt:
+                  for dev in devs:
+                      if "iPhone" in dev["name"] and dev.get("isAvailable"):
+                          print(dev["udid"]); sys.exit(0)
+          ')
+          SIM_ARCH="$(uname -m)"
+          if [[ "$SIM_ARCH" != "arm64" ]]; then SIM_ARCH="x86_64"; fi
+          xcodebuild test-without-building \
+            -project ios/DylibStudioUltimate.xcodeproj \
+            -scheme DylibStudioUltimate \
+            -destination "platform=iOS Simulator,id=$SIM_ID" \
+            -derivedDataPath "$RUNNER_TEMP/DylibStudioUltimateDerivedData" \
+            -resultBundlePath dist/DocumentImportUITests.xcresult \
+            -only-testing:DylibStudioUltimateUITests \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            ENABLE_TESTABILITY=YES \
+            ARCHS="$SIM_ARCH" \
+            2>&1 | tee document_import_ui_tests.log
+
+      - name: Archive ARM64 Release & Package Unsigned IPA for ESign
+        run: |
+          set -eo pipefail
+          mkdir -p dist
+          xcodebuild archive \
+            -project ios/DylibStudioUltimate.xcodeproj \
+            -scheme DylibStudioUltimate \
+            -configuration Release \
+            -sdk iphoneos \
+            -arch arm64 \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            -archivePath dist/DylibStudioUltimate.xcarchive \
+            2>&1 | tee ios_archive.log
+
+          APP_PATH="dist/DylibStudioUltimate.xcarchive/Products/Applications/DylibStudioUltimate.app"
+          rm -rf dist/Payload dist/DylibStudioUltimate-unsigned.ipa
+          mkdir -p dist/Payload
+          cp -R "$APP_PATH" dist/Payload/
+          (cd dist && zip -qry DylibStudioUltimate-unsigned.ipa Payload)
+          rm -rf dist/Payload
+          ls -lh dist/DylibStudioUltimate-unsigned.ipa
+
+      - name: Record unsigned IPA checksum
+        run: |
+          set -euo pipefail
+          unzip -tq dist/DylibStudioUltimate-unsigned.ipa
+          xcrun lipo -verify_arch arm64 \
+            dist/DylibStudioUltimate.xcarchive/Products/Applications/DylibStudioUltimate.app/DylibStudioUltimate
+          shasum -a 256 dist/DylibStudioUltimate-unsigned.ipa | tee dist/cold-build-checksums.txt
+
+      - name: Upload Unsigned IPA, Simulator Test Results & Build Logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: DylibStudioUltimate-iOS-M1-Cold-Artifacts
+          path: |
+            dist/DylibStudioUltimate-unsigned.ipa
+            dist/SimulatorTests.xcresult
+            dist/DocumentImportUITests.xcresult
+            dist/cold-build-environment.txt
+            dist/cold-build-dependencies.txt
+            dist/cold-build-checksums.txt
+            build_native_ios.log
+            simulator_build_for_testing.log
+            simulator_tests.log
+            document_import_ui_tests.log
+            ios_archive.log
+          retention-days: 30
+          if-no-files-found: ignore
