@@ -94,10 +94,20 @@ jobs:
                           print(dev["udid"]); sys.exit(0)
           ')
           echo "Using iOS Simulator UDID: $SIM_ID"
+          DERIVED_DATA_PATH="$RUNNER_TEMP/DylibStudioUltimateDerivedData"
+          xcodebuild build \
+            -project ios/DylibStudioUltimate.xcodeproj \
+            -scheme DylibStudioUltimate \
+            -destination "platform=iOS Simulator,id=$SIM_ID" \
+            -derivedDataPath "$DERIVED_DATA_PATH" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            2>&1 | tee simulator_app_build.log
           xcodebuild test \
             -project ios/DylibStudioUltimate.xcodeproj \
             -scheme DylibStudioUltimate \
             -destination "platform=iOS Simulator,id=$SIM_ID" \
+            -derivedDataPath "$DERIVED_DATA_PATH" \
             -resultBundlePath dist/SimulatorTests.xcresult \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
@@ -149,6 +159,7 @@ jobs:
             dist/DylibStudioUltimate-source.zip
             dist/SimulatorTests.xcresult
             build_native_ios.log
+            simulator_app_build.log
             simulator_tests.log
             ios_archive.log
           retention-days: 30
