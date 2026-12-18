@@ -102,20 +102,20 @@ jobs:
             -project ios/DylibStudioUltimate.xcodeproj \
             -scheme DylibStudioUltimate \
             -destination "platform=iOS Simulator,id=$SIM_ID" \
-            -arch "$SIM_ARCH" \
             -derivedDataPath "$DERIVED_DATA_PATH" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
+            ARCHS="$SIM_ARCH" \
             2>&1 | tee simulator_app_build.log
           xcodebuild test \
             -project ios/DylibStudioUltimate.xcodeproj \
             -scheme DylibStudioUltimate \
             -destination "platform=iOS Simulator,id=$SIM_ID" \
-            -arch "$SIM_ARCH" \
             -derivedDataPath "$DERIVED_DATA_PATH" \
             -resultBundlePath dist/SimulatorTests.xcresult \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
+            ARCHS="$SIM_ARCH" \
             2>&1 | tee simulator_tests.log
 
       - name: Archive ARM64 Release & Package Unsigned IPA for ESign
