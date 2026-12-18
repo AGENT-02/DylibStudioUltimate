@@ -11,7 +11,7 @@ cp "$engine/SHA256SUMS" out/EngineChecksums
 c++ -std=c++17 -Wall -Wextra -fsanitize=address,undefined Offline/test.cpp -lz -o /tmp/test
 /tmp/test
 for sdk in ${1:-iphoneos iphonesimulator}; do
-  target=arm64-apple-ios17.0
+  target=arm64-apple-ios18.5
   slice=ios-arm64
   platform=iPhoneOS
   if [[ "$sdk" == iphoneos ]]; then
@@ -29,10 +29,13 @@ for sdk in ${1:-iphoneos iphonesimulator}; do
   lib="$dir/libDylibStudioCore_merged.a"
   cmp native/include/dylib_studio_core.h "$dir/Headers/dylib_studio_core.h"
   xcrun lipo "$lib" -verify_arch arm64
+  python3 Offline/isolate.py "$lib" "$sdk/StudioCore.a"
+  lib="$sdk/StudioCore.a"
+  xcrun ranlib "$lib"
   cp -R ios/Resources/sleigh "$app/"
   cp "$engine/manifest.json" "$engine/revisions.txt" "$app/"
   sed -e 's/$(EXECUTABLE_NAME)/Studio/g' -e 's/$(PRODUCT_NAME)/Studio/g' -e 's/$(PRODUCT_BUNDLE_IDENTIFIER)/app.dylibstudio.ultimate/g' ios/DylibStudioUltimate/Resources/Info.plist > "$app/Info.plist"
-  plutil -insert MinimumOSVersion -string 17.0 "$app/Info.plist"
+  plutil -insert MinimumOSVersion -string 18.5 "$app/Info.plist"
   plutil -insert UIDeviceFamily -json '[1,2]' "$app/Info.plist"
   plutil -replace CFBundleVersion -string 3 "$app/Info.plist"
   plutil -replace CFBundleShortVersionString -string 1.1.0 "$app/Info.plist"
@@ -58,8 +61,8 @@ for sdk in ${1:-iphoneos iphonesimulator}; do
     xcrun simctl install "$id" "$app"
     dir=$(xcrun simctl get_app_container "$id" app.dylibstudio.ultimate data)
     mkdir -p "$dir/tmp"
-    xcrun --sdk iphoneos clang -dynamiclib -target arm64-apple-ios17.0 Offline/Menu.c -o "$dir/tmp/Example.dylib"
-    xcrun --sdk iphoneos clang -dynamiclib -target arm64e-apple-ios17.0 Offline/Menu.c -o "$dir/tmp/ExampleE.dylib"
+    xcrun --sdk iphoneos clang -dynamiclib -target arm64-apple-ios18.5 Offline/Menu.c -o "$dir/tmp/Example.dylib"
+    xcrun --sdk iphoneos clang -dynamiclib -target arm64e-apple-ios18.5 Offline/Menu.c -o "$dir/tmp/ExampleE.dylib"
     python3 - "$dir/tmp" <<'PY'
 import sys,zipfile,pathlib
 root=pathlib.Path(sys.argv[1])

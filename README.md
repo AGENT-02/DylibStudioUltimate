@@ -1,28 +1,42 @@
-# Dylib Studio Ultimate • Native preview
+# Dylib Studio Ultimate 1.1 • iOS engineering preview
 
-This branch builds Offline/ with the installed Xcode compiler, Apple SDKs and system zlib. Run `bash Offline/build.sh` from the repository root on a Mac with an installed iPhone simulator. The Actions workflow uses checkout and artifact transport. The compilation and tests require no network, package manager or downloaded engine. The old Xcode project, docs, scripts and native library are historical sources outside this build. Only the existing Info.plist template is reused. Do not run legacy dependency scripts for this edition.
+## Getting the iPhone app
 
-The unsigned Payload bundle needs signing before installation. Review the relevant Actions run for actual test results. Use disposable authorized copies. Imported data and versions are in the app's Documents folder, visible to Files. Removing the app can remove these files.
+Open [Application Builder runs](https://github.com/AGENT-02/DylibStudioUltimate/actions/workflows/ios-build.yml?query=branch%3Anative-offline) and choose a successful run for native-offline. Download **DylibStudioUltimate-IPA** and extract the GitHub ZIP once. The file inside is **DylibStudioUltimate.ipa**. Sign that file before installing. StudioCore-v1 contains developer libraries only.
 
-## Workflow
+Engine Builder runs separately and compiles the native libraries for ARM64 device and simulator. The [pinned build](https://github.com/AGENT-02/DylibStudioUltimate/actions/runs/50348505327) records actual upstream revisions. The engine builder fetches sources including llama.cpp HEAD, so rebuilding can change its inputs. Review the resolved revisions before updating the pin. Application Builder retrieves only the precompiled archive specified by Offline/engine.lock. It checks the ZIP digest, inner checksums, public header and architecture before linking. GitHub artifacts expire. Keep a copy of the verified engine ZIP.
 
-Tap Open one file for a single binary. Tap the file directly. For batch selection use Import multiple files. Alternatively copy files to On My iPhone → Dylib Studio and tap Refresh local files. Use Import folder for accessible framework directories. Allow the provider to finish copying. Search the local list to reopen a copy. For IPA or ZIP, browse members and select one to save a separate file. For PNG/JPEG, choose a replacement with matching pixel dimensions and confirm its preview. Share current copy exports the selected individual version. Changes to extracted files do not modify their parent archive.
+For an offline application build on an Apple Silicon Mac with Xcode 26 and an installed iPhone simulator, put the downloaded engine ZIP at StudioCore.zip in the checkout and run
 
-## Implementation matrix
+```sh
+source Offline/engine.lock
+echo "$sha256  StudioCore.zip" | shasum -a 256 -c - &&
+unzip -q StudioCore.zip -d engine &&
+bash Offline/build.sh
+```
 
-| Area | Available | Limits and outstanding work |
+The app targets iOS 18.5 or later because individual objects exceed the engine manifest’s baseline. A local link copy scopes six libsodium symbols to avoid collisions with Rizin. The engine archive and executable instructions are unchanged by this namespacing.
+
+Only Offline/ is the application for this branch. The older UI and historical project documents do not describe this build. Use authorized copies. Documents are visible in Files even with the optional app lock enabled. The IPA is unsigned. Installation, ESign, real Files providers, available model languages, device memory and physical iOS 27.0.1 behavior need device testing.
+
+## Editing
+
+Tap Open one file and select an item. For multiple resources use Import multiple files or Import folder. If a document provider stalls, copy the file to On My iPhone → Dylib Studio and tap Refresh local files. For ZIP and IPA files open an extractable member. Use Edit with a request or screenshot for supported text fields. Try “Replace menu title with Settings” or “غير عنوان القائمة إلى الإعدادات”. Validate the preview and approve a copy. Share the selected version. For supported member edits use Rebuild a copy and re-sign the package.
+
+## Scope matrix
+
+| Area | Implemented paths | Remaining limits |
 |---|---|---|
-| Build | iOS 16+ arm64 and simulator compile scripts, CI artifact, test log and SHA-256 | Device signing, installation, ESign and iOS 27.0.1 unverified |
-| Import | Files multi-select, security scope, coordinated copies, folder browsing, batch copy | Real iCloud, provider delays and package picker behavior need device testing. No inbox extension |
-| Binary | mappedIfSafe, little-endian Mach-O 64, FAT32 big-endian tables, segment/section ranges, dependency names, first 256 symbols per table | No full validator, entitlement decoding, signature verification, relocation, fixup, export, function start or pointer decoding. Linkedit locations only |
-| Language | Raw names | No Objective-C or Swift metadata recovery, demangling, type reconstruction |
-| Analysis | First 2048 text instructions across slices, ADD immediate register expression, B/BL target, NOP, RET, RETAB, PACIASP. Other words explicitly unresolved | No function recovery, SSA, CFG, call graph, data flow, symbolic reasoning, high-level decompiler, analysis depth selection or comprehensive semantic benchmark. A single compiled C fixture checks ADD and RET |
-| Crypto | File entropy, SHA-256, AES-GCM and ChaCha20-Poly1305 authenticated file copies | No crypto recognition, recursive decoding, RSA, HMAC, HKDF, deobfuscation or reports |
-| Archives | ZIP32 and IPA searchable entries, stored/deflate to 64 MiB each with CRC | No encrypted members, ZIP64, full extraction, package rebuilding, gzip or other codecs |
-| Editing | UTF-8 JSON, XML property lists and strings up to 2 MB, parser checks, new copies and hash verification. Hex preview up to 4 KiB | No binary writes, assembly, CFString relocation, general XML, UTF-16, visual customization or semantic validation |
-| Vision | Local text recognition, feature print distances on up to 50 candidates, same-size single-frame upright PNG/JPEG replacement up to 16 MP | Manual selection. No automatic screenshot grounding, perceptual hashing, metadata preservation or package updates |
-| AI | Manual tools and optional on-device Foundation Models report explanation with SDK 26+ | No general natural language assistant or tool calling. Model accuracy untested |
-| Source export | None | No recovered project, function manifests, buildability checks or migration |
-| Workspace | Documents, session undo/redo for saved versions until another file is opened, Files sharing | No SQLite, backup service, crash matching, diff, semantic search, Face ID, cancellation, resume or persistent history links |
-| Interface | Three detail levels, system light/dark, purple tint, English and Arabic controls, RTL and LTR inspection, save feedback | Some diagnostics English only. No custom Liquid Glass, syntax editor, or verified layout matrix |
-| Testing | C++ sanitizer suite and simulator self-test in build script | No physical device, model, OCR accuracy, provider UI or end-to-end signing tests |
+| Native engines | ARM64 XCFramework, Rizin, rz-ghidra, bundled AArch64 SLEIGH specifications, LIEF, Capstone, Keystone, crypto, archives, llama.cpp | No Tree-sitter or YARA integration. Linked components are not all exposed or independently certified |
+| Files | Single, batch and folder import, security scopes, copy coordination, local refresh and share sheet | Real provider and ESign tests outstanding |
+| Metadata | Bounded Mach-O and FAT preview, engine reports for Mach-O, Objective-C, Swift, strings, entropy and crypto | Not a full validator. Complex fixups, pointer authentication, stripped metadata and obfuscated targets may be unresolved |
+| Analysis | Quick, Deep and Maximum discovery, per-function Ghidra output, assembly, annotated output, available IR, cross-reference and graph data | Graphs are textual. No verified source equivalence, complete Swift reconstruction or autonomous semantic proof |
+| Recovery | ZIP of analysis and discovered function views, manifest with unresolved entries | Coverage and confidence unmeasured. No buildable Xcode or Theos project claim |
+| Assistant | Deterministic Arabic and English commands, optional Apple on-device extraction and explanation, optional imported GGUF text weights with supplied SHA-256, manual approval | No bundled model weights, remote model store, general autonomous agent, or tested model quality |
+| Vision | OCR selection, screenshot crop, perceptual hash and available Vision feature distance for up to 50 images | Manual selection. No automatic proof that the app displays a given resource |
+| Text | Top-level supported JSON and plist keys, strings dictionaries, longer Arabic edits and producer-reserved __DATA,__ui_title fields | Dedicated section must contain only a NUL-terminated UTF-8 label and its reserved padding. No arbitrary relocation, selector edits, CFString/Swift rewriting or automatic translation |
+| Resources | Matching-dimension and alpha PNG/JPEG copies, accentColor picker, verified simple ZIP32 resource replacement | No CAR editing, encrypted packages, ZIP64, descriptor-based repacking, automatic signature repair, general embedded images or WebP writing |
+| Professional tools | Byte preview and search, assembly round-trip preview, binary and archive comparison, crash analysis, report search | No executable hex/assembly patching, general dependency rewriting or automatic migration |
+| Crypto | SHA-256, AES-GCM, ChaCha20-Poly1305, bounded decoding chain and crypto indicators | Key required. No universal decryption, RSA editor, automatic key recovery or DRM features |
+| Workspace | Three detail levels, RTL controls, app lock, separate copies, session undo/redo and latest saved chain | Some diagnostics English only. No complete project database, persistent archive association or cloud backup |
+| Tests | See each run’s results.txt for exact passes and failures. Includes controlled Apple ARM64 and ARM64e binaries and resource fixtures | Fixture coverage does not demonstrate accuracy on arbitrary binaries. No device benchmark |
