@@ -1,154 +1,23 @@
-name: iOS ARM64 Build, Simulator Tests & ESign IPA
-
-on:
-  push:
-    branches: [ main, master ]
-  pull_request:
-    branches: [ main, master ]
-  workflow_dispatch:
-
-concurrency:
-  group: ios-build-${{ github.ref }}
-  cancel-in-progress: true
-
+name: Native offline iOS
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
 jobs:
-  build-ios-and-ipa:
-    name: Build Native iOS XCFramework, Simulator Tests & Unsigned IPA
-    runs-on: macos-15-intel
-    timeout-minutes: 120
-
+  native:
+    runs-on: macos-15
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Select Xcode & install build toolchain
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: "1"
-          HOMEBREW_NO_INSTALL_CLEANUP: "1"
-        run: |
-          set -eo pipefail
-          ls -d /Applications/Xcode*.app || true
-          xcodebuild -version
-          # Install meson & ninja via pip in seconds (avoids slow Intel Homebrew source builds)
-          python3 -m pip install --break-system-packages -q meson ninja || pip3 install --user -q meson ninja
-          export PATH="$HOME/Library/Python/3.12/bin:$HOME/Library/Python/3.11/bin:$HOME/.local/bin:$PATH"
-          echo "$HOME/Library/Python/3.12/bin" >> "$GITHUB_PATH"
-          echo "$HOME/Library/Python/3.11/bin" >> "$GITHUB_PATH"
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-
-          # Install only missing CLI tools via Homebrew bottles
-          MISSING=""
-          for tool in cmake pkg-config bison flex autoconf automake libtool; do
-            if ! command -v "$tool" >/dev/null 2>&1; then
-              MISSING="$MISSING $tool"
-            fi
-          done
-          if [[ -n "$MISSING" ]]; then
-            brew install $MISSING
-          fi
-
-          # Download prebuilt XcodeGen release binary in ~2s instead of compiling from Swift source
-          if ! command -v xcodegen >/dev/null 2>&1; then
-            curl -sL "https://github.com/yonaskolb/XcodeGen/releases/download/2.42.0/xcodegen.zip" -o /tmp/xcodegen.zip
-            unzip -qo /tmp/xcodegen.zip -d /tmp/xcodegen_bin
-            chmod +x /tmp/xcodegen_bin/xcodegen/bin/xcodegen
-            sudo ln -sf /tmp/xcodegen_bin/xcodegen/bin/xcodegen /usr/local/bin/xcodegen
-          fi
-          cmake --version && ninja --version && meson --version && xcodegen --version
-
-      - name: Restore compiled iOS native dependencies cache
-        uses: actions/cache/restore@v4
+      - uses: actions/checkout@v4
         with:
-          path: |
-            build/ios
-          key: ios-native-deps-v2-${{ hashFiles('scripts/download_deps.sh', 'scripts/build_ios_all.sh', 'cmake/ios.toolchain.cmake') }}
-          restore-keys: |
-            ios-native-deps-v2-
-
-      - name: Download pinned upstream native dependencies
-        run: |
-          chmod +x scripts/*.sh
-          ./scripts/download_deps.sh
-
-      - name: Cross-compile all native engines & build DylibStudioCore.xcframework (OS64 + SIMULATORARM64)
-        run: |
+          persist-credentials: false
+      - run: |
           set -eo pipefail
-          ./scripts/build_ios_all.sh 2>&1 | tee build_native_ios.log
-
-      - name: Generate Xcode project with XCFramework & SLEIGH specs
-        run: |
-          set -eo pipefail
-          cd ios
-          xcodegen generate --spec project.yml
-
-      - name: Build & Run XCTest Suite on iOS Simulator
-        run: |
-          set -eo pipefail
-          SIM_ID=$(xcrun simctl list devices available -j | python3 -c '
-          import sys, json
-          d = json.load(sys.stdin)["devices"]
-          for rt, devs in sorted(d.items(), reverse=True):
-              if "iOS" in rt:
-                  for dev in devs:
-                      if "iPhone" in dev["name"] and dev.get("isAvailable"):
-                          print(dev["udid"]); sys.exit(0)
-          ')
-          echo "Using iOS Simulator UDID: $SIM_ID"
-          xcodebuild test \
-            -project ios/DylibStudioUltimate.xcodeproj \
-            -scheme DylibStudioUltimate \
-            -destination "platform=iOS Simulator,id=$SIM_ID" \
-            -resultBundlePath dist/SimulatorTests.xcresult \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            2>&1 | tee simulator_tests.log
-
-      - name: Archive ARM64 Release & Package Unsigned IPA for ESign
-        run: |
-          set -eo pipefail
-          mkdir -p dist
-          xcodebuild archive \
-            -project ios/DylibStudioUltimate.xcodeproj \
-            -scheme DylibStudioUltimate \
-            -configuration Release \
-            -sdk iphoneos \
-            -arch arm64 \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY="" \
-            -archivePath dist/DylibStudioUltimate.xcarchive \
-            2>&1 | tee ios_archive.log
-
-          APP_PATH="dist/DylibStudioUltimate.xcarchive/Products/Applications/DylibStudioUltimate.app"
-          rm -rf dist/Payload dist/DylibStudioUltimate-unsigned.ipa
-          mkdir -p dist/Payload
-          cp -R "$APP_PATH" dist/Payload/
-          (cd dist && zip -qry DylibStudioUltimate-unsigned.ipa Payload)
-          rm -rf dist/Payload
-          ls -lh dist/DylibStudioUltimate-unsigned.ipa
-
-      - name: Package Source Snapshot
-        run: |
-          zip -qr dist/DylibStudioUltimate-source.zip native ios scripts cmake docs README.md .github
-
-      - name: Save compiled iOS native dependencies cache
+          mkdir out
+          git archive --format=zip HEAD > out/Source.zip
+          bash Offline/build.sh 2>&1 | tee out/results.txt
+          cd out
+          shasum -a 256 *.ipa *.zip results.txt > SHA256SUMS
+      - uses: actions/upload-artifact@v4
         if: always()
-        uses: actions/cache/save@v4
         with:
-          path: |
-            build/ios
-          key: ios-native-deps-v2-${{ hashFiles('scripts/download_deps.sh', 'scripts/build_ios_all.sh', 'cmake/ios.toolchain.cmake') }}-${{ github.run_id }}
-
-      - name: Upload Unsigned IPA, Source Code, Simulator Test Results & Build Logs
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: DylibStudioUltimate-iOS-Artifacts
-          path: |
-            dist/DylibStudioUltimate-unsigned.ipa
-            dist/DylibStudioUltimate-source.zip
-            dist/SimulatorTests.xcresult
-            build_native_ios.log
-            simulator_tests.log
-            ios_archive.log
-          retention-days: 30
+          name: Native-iOS
+          path: out
