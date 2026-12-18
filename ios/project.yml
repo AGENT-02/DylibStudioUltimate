@@ -100,3 +100,5 @@ targets:
         PRODUCT_NAME: DylibStudioUltimateTests
         PRODUCT_BUNDLE_IDENTIFIER: com.dylibstudio.ultimate.tests
         GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/DylibStudioUltimate.app/DylibStudioUltimate"
+        BUNDLE_LOADER: "$(TEST_HOST)"
