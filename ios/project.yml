@@ -97,5 +97,6 @@ targets:
       - target: DylibStudioUltimate
     settings:
       base:
+        PRODUCT_NAME: DylibStudioUltimateTests
         PRODUCT_BUNDLE_IDENTIFIER: com.dylibstudio.ultimate.tests
         GENERATE_INFOPLIST_FILE: YES
