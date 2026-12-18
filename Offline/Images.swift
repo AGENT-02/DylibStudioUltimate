@@ -75,3 +75,40 @@ func imageTest() throws {
     guard try Data(contentsOf:a)==before,try Data(contentsOf:output) != before else {throw CocoaError(.fileWriteUnknown)}
     try fm.removeItem(at:output.deletingLastPathComponent())
 }
+
+extension Picture {
+    func differenceHash() throws -> UInt64 {
+        var gray=[UInt8](repeating:0,count:72)
+        try gray.withUnsafeMutableBytes { raw in
+            guard let context=CGContext(data:raw.baseAddress,width:9,height:8,bitsPerComponent:8,bytesPerRow:9,space:CGColorSpaceCreateDeviceGray(),bitmapInfo:CGImageAlphaInfo.none.rawValue) else {throw ImageIssue.size}
+            context.interpolationQuality = .high
+            context.draw(image,in:CGRect(x:0,y:0,width:9,height:8))
+        }
+        var value:UInt64=0
+        for y in 0..<8 {
+            for x in 0..<8 {
+                let i=9*y+x
+                value = (value<<1) | (gray[i]>gray[i+1] ? 1 : 0)
+            }
+        }
+        return value
+    }
+}
+
+func visualMatches(_ ref:Picture, candidates:[URL]) throws -> [URL:Float] {
+    let signature=try ref.differenceHash()
+    let vector=try? ref.printVector()
+    var scores=[URL:Float]()
+    for url in candidates.prefix(50) {
+        try Task.checkCancellation()
+        autoreleasepool {
+            guard let pic=try? Picture(url),let fingerprint=try? pic.differenceHash() else {return}
+            let distance=Float((signature ^ fingerprint).nonzeroBitCount)/64
+            var feature:Float=0
+            if let vector,let other=try? pic.printVector(),(try? vector.computeDistance(&feature,to:other)) != nil {
+                scores[url]=distance+feature/(1+feature)
+            } else {scores[url]=distance}
+        }
+    }
+    return scores
+}

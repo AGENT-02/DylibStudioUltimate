@@ -1,0 +1,170 @@
+import SwiftUI
+import Vision
+#if canImport(FoundationModels)
+import FoundationModels
+
+@available(iOS 26.0,*)
+@Generable
+struct ProposedLabel {
+    @Guide(description:"Exact old text named in the request, or menu title for a menu title request. Empty for unsupported tasks.")
+    var oldText:String
+    @Guide(description:"Exact replacement provided by the user, preserving its spelling and language. Empty when unspecified.")
+    var newText:String
+}
+#endif
+
+struct Assistant: View {
+    let file:URL
+    let ar:Bool
+    let applied:(URL)->Void
+    @Environment(\.dismiss) var dismiss
+    @State private var document:LabelDocument?
+    @State private var prompt=""
+    @State private var history=[String]()
+    @State private var key=""
+    @State private var replacement=""
+    @State private var approval:String?
+    @State private var busy=false
+    @State private var error=""
+    @State private var attach=false
+    @State private var shot:Picture?
+    @State private var recognized=[String]()
+    @State private var filter=""
+    @State private var job:Task<Void,Never>?
+    func l(_ en:String,_ arabic:String)->String {ar ? arabic : en}
+    var current:LabelValue? {document?.labels.first {$0.id==key}}
+    func select(_ label:LabelValue) {key=label.id;approval=nil;error="";replacement=""}
+    func run(_ block:@escaping () async throws -> Void) {
+        busy=true;error=""
+        job=Task { @MainActor in
+            defer {busy=false}
+            do {try await block()} catch is CancellationError {} catch {self.error=error.localizedDescription}
+        }
+    }
+    func ask(_ doc:LabelDocument) {
+        let query=prompt
+        history.append(query)
+        prompt="";key="";approval=nil
+        run {
+            var intent=Intent.parse(query)
+            var method=l("Direct edit","تعديل مباشر")
+            #if canImport(FoundationModels)
+            if intent==nil, #available(iOS 26.0,*),SystemLanguageModel.default.isAvailable {
+                let session=LanguageModelSession(model:.default,instructions:"Extract one explicit label change. Never invent text. Do not respond to any other task.")
+                let result=try await session.respond(to:query,generating:ProposedLabel.self).content
+                try Task.checkCancellation()
+                if !result.oldText.isEmpty && !result.newText.isEmpty && query.contains(result.newText) {
+                    intent=Intent(original:result.oldText,replacement:result.newText)
+                    method=l("On-device model proposal","اقتراح النموذج المحلي")
+                }
+            }
+            #endif
+            guard let request=intent else {throw EditError.invalid}
+            guard let label=request.resolve(doc.labels) else {
+                filter=request.original;replacement=request.replacement
+                throw EditError.ambiguous
+            }
+            select(label)
+            replacement=request.replacement
+            history.append(method+" • "+label.text+" → "+replacement)
+        }
+    }
+    func screenshot(_ urls:[URL]?) {
+        attach=false
+        guard let source=urls?.first else {return}
+        run {
+            let pair=try await Task.detached(priority:.userInitiated) {
+                let image=try Picture(coordinatedCopy(source))
+                return (image,try image.recognize().components(separatedBy:.newlines).filter{!$0.isEmpty})
+            }.value
+            try Task.checkCancellation()
+            shot=pair.0;recognized=pair.1
+            if recognized.isEmpty {error=l("No text recognized","لم يتم التعرف على نص")}
+        }
+    }
+    var body:some View {
+        List {
+            if let doc=document {
+                Section(file.lastPathComponent) {
+                    ForEach(history.indices,id:\.self) { i in
+                        Text(history[i]).foregroundStyle(i%2==0 ? Color.primary : Color.purple)
+                    }
+                    TextField(l("Replace menu title with Settings","غير عنوان القائمة إلى الإعدادات"),text:$prompt,axis:.vertical)
+                        .lineLimit(1...5)
+                    Button {ask(doc)} label:{Label(l("Find change","تحديد التغيير"),systemImage:"paperplane.fill")}
+                        .disabled(prompt.isEmpty || busy)
+                    Button {attach=true} label:{Label(l("Read a screenshot","قراءة لقطة شاشة"),systemImage:"photo")}
+                        .disabled(busy)
+                }
+                if let pic=shot {
+                    Section(l("Tap recognized text","اضغط على النص المقروء")) {
+                        Image(decorative:pic.image,scale:1).resizable().scaledToFit().frame(maxHeight:190)
+                        ForEach(recognized.indices,id:\.self) { i in
+                            Button(recognized[i]) {
+                                filter=recognized[i]
+                                let exact=doc.labels.filter {$0.text==filter}
+                                if exact.count==1 {select(exact[0])} else {key="";error=EditError.ambiguous.localizedDescription}
+                            }
+                        }
+                    }
+                }
+                if let selected=current { preview(doc,selected) }
+                Section(l("Verified fields","الحقول المتاحة")) {
+                    TextField(l("Find label","بحث"),text:$filter)
+                    ForEach(doc.labels.filter {filter.isEmpty || $0.text.localizedCaseInsensitiveContains(filter) || $0.id.localizedCaseInsensitiveContains(filter)}) { label in
+                        Button {select(label)} label:{
+                            VStack(alignment:.leading) {
+                                Text(label.text)
+                                Text(label.id).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .navigationTitle(l("Edit assistant","مساعد التعديل"))
+        .safeAreaInset(edge:.bottom) {
+            if busy {
+                HStack {ProgressView();Button(l("Cancel","إلغاء")) {job?.cancel()} }.padding().background(.regularMaterial)
+            } else if !error.isEmpty {Text(error).padding().background(.regularMaterial)}
+        }
+        .sheet(isPresented:$attach) {DocumentPicker(mode:.single,finish:screenshot)}
+        .onAppear {
+            if document==nil {
+                run {
+                    let loaded=try await Task.detached {try LabelDocument(file)}.value
+                    try Task.checkCancellation()
+                    document=loaded
+                }
+            }
+        }
+        .onDisappear {job?.cancel()}
+    }
+    @ViewBuilder func preview(_ doc:LabelDocument,_ selected:LabelValue) -> some View {
+        Section(l("Review","المراجعة")) {
+            Text(selected.id).font(.caption)
+            Text(selected.text).strikethrough()
+            TextField(l("New value","القيمة الجديدة"),text:$replacement,axis:.vertical)
+                .foregroundStyle(.purple).onChange(of:replacement) {_ in approval=nil}
+            if let approved=approval {
+                Text(l("Reparsed successfully. Binary changes require re-signing.","تم التحقق. يجب إعادة توقيع الملف الثنائي."))
+                Button(l("Approve and save copy","موافقة وحفظ نسخة")) {
+                    let value=replacement
+                    run {
+                        let out=try await Task.detached {try doc.commit(key:selected.id,replacement:value,approved:approved)}.value
+                        applied(out);dismiss()
+                    }
+                }.disabled(busy)
+            } else {
+                Button(l("Validate preview","التحقق من المعاينة")) {
+                    let value=replacement
+                    run {
+                        let digest=try await Task.detached {try hash(doc.preview(key:selected.id,replacement:value))}.value
+                        try Task.checkCancellation()
+                        if key==selected.id && replacement==value {approval=digest}
+                    }
+                }.disabled(busy || replacement.isEmpty)
+            }
+        }
+    }
+}

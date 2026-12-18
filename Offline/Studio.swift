@@ -110,7 +110,7 @@ struct Report {
                 let edited = try save(Data("{}".utf8),original:copy)
                 guard try Report(copy).digest == hash(d), try Report(edited).editable == "{}",
                       (try? save(Data("{".utf8),original:copy)) == nil else { return }
-                try Data("PASS: picker delegate, dylib copy and analysis, partial error, AES and ChaCha round trips and tamper rejection, ZIP traversal filtering and inflate, PNG replacement, coordinated import, Arabic JSON, verified export, invalid edit rejected\n".utf8).write(to:docs.appendingPathComponent("pass"))
+                try Data("PASS: ARM64 + ARM64e bilingual menu edits, longer Arabic title, unchanged adjacent bytes, oversize rejection, byte-exact reversal, picker delegate, dylib copy and analysis, partial error, AES and ChaCha round trips and tamper rejection, ZIP traversal filtering and inflate, PNG replacement, coordinated import, Arabic JSON, verified export, invalid edit rejected\n".utf8).write(to:docs.appendingPathComponent("pass"))
             } catch { print(error) }
         }
     }
@@ -257,16 +257,7 @@ struct Home: View {
                 Button(l("Rank up to 50 local images","ترتيب حتى ٥٠ صورة محلية")) {
                     let candidates = items.filter {$0 != r.url && ["png","jpg","jpeg"].contains($0.pathExtension.lowercased())}
                     work({
-                        let ref = try picture.printVector()
-                        var scores = [URL:Float]()
-                        for url in candidates.prefix(50) {
-                            autoreleasepool {
-                                var score:Float = 0
-                                if let vector = try? Picture(url).printVector(),
-                                   (try? ref.computeDistance(&score,to:vector)) != nil { scores[url] = score }
-                            }
-                        }
-                        return scores
+                        try visualMatches(picture,candidates:candidates)
                     }) { scores in
                         matches = scores
                         if scores.isEmpty {message = l("No matches available","لا توجد نتائج")}
@@ -300,6 +291,15 @@ struct Home: View {
         }
     }
     @ViewBuilder func details(_ r: Report) -> some View {
+        Section {
+            NavigationLink {
+                Assistant(file:r.url,ar:ar) { output in
+                    items.insert(output,at:0)
+                    versions = Array(versions.prefix(index+1)) + [output]
+                    open(output,at:index+1)
+                }
+            } label: {Label(l("Edit with a request or screenshot","تعديل بطلب أو لقطة شاشة"),systemImage:"bubble.left.and.text.bubble.right")}
+        }
         if let archive = r.archive {
             NavigationLink(l("Browse extractable members","عرض عناصر الأرشيف") + " (\(archive.entries.count))") {
                 MemberList(entries: archive.entries) { entry in
@@ -328,7 +328,7 @@ struct Home: View {
                 Button(l("Undo saved edit","تراجع")) {open(versions[index-1],at:index-1)}.disabled(index==0)
                 Button(l("Redo","إعادة")) {open(versions[index+1],at:index+1)}.disabled(index+1>=versions.count)
             } else if r.editable == nil && r.picture == nil {
-                Text(l("Read only. Editing supports UTF-8 JSON, plists and strings up to 2 MB.","للقراءة فقط. يدعم التحرير ملفات JSON و plist و strings بترميز UTF-8 حتى ٢ ميغابايت.")).font(.footnote)
+                Text(l("Direct text editing supports UTF-8 JSON, plists and strings up to 2 MB.","يدعم التحرير ملفات JSON و plist و strings بترميز UTF-8 حتى ٢ ميغابايت.")).font(.footnote)
             }
             Text("SHA-256  "+r.digest).font(.caption.monospaced()).textSelection(.enabled)
         }

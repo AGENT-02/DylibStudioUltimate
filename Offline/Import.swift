@@ -77,5 +77,7 @@ struct ImportedFiles {
           copy != source, copy.lastPathComponent == source.lastPathComponent,
           try Report(copy).analysis.contains("Mach-O 64  arm64"),
           try Data(contentsOf:copy) == Data(contentsOf:source) else {throw CocoaError(.fileReadCorruptFile)}
+    try editTest(copy)
+    try editTest(source.deletingLastPathComponent().appendingPathComponent("ExampleE.dylib"))
     print("PASS: picker delegate, single/batch configuration, dylib copy and analysis, partial error")
 }

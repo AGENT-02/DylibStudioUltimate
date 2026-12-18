@@ -38,7 +38,8 @@ for sdk in ${1:-iphoneos iphonesimulator}; do
     xcrun simctl install "$id" "$app"
     dir=$(xcrun simctl get_app_container "$id" app.dylibstudio.ultimate data)
     mkdir -p "$dir/tmp"
-    xcrun --sdk iphoneos clang -dynamiclib -target arm64-apple-ios16.0 Offline/add.c -o "$dir/tmp/Example.dylib"
+    xcrun --sdk iphoneos clang -dynamiclib -target arm64-apple-ios16.0 Offline/Menu.c -o "$dir/tmp/Example.dylib"
+    xcrun --sdk iphoneos clang -dynamiclib -target arm64e-apple-ios16.0 Offline/Menu.c -o "$dir/tmp/ExampleE.dylib"
     xcrun simctl launch "$id" app.dylibstudio.ultimate --self-test
     dir=$(xcrun simctl get_app_container "$id" app.dylibstudio.ultimate data)
     for i in {1..30}; do
