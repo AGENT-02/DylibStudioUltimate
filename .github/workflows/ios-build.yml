@@ -94,11 +94,15 @@ jobs:
                           print(dev["udid"]); sys.exit(0)
           ')
           echo "Using iOS Simulator UDID: $SIM_ID"
+          SIM_ARCH="$(uname -m)"
+          if [[ "$SIM_ARCH" != "arm64" ]]; then SIM_ARCH="x86_64"; fi
+          echo "Using iOS Simulator architecture: $SIM_ARCH"
           DERIVED_DATA_PATH="$RUNNER_TEMP/DylibStudioUltimateDerivedData"
           xcodebuild build \
             -project ios/DylibStudioUltimate.xcodeproj \
             -scheme DylibStudioUltimate \
             -destination "platform=iOS Simulator,id=$SIM_ID" \
+            -arch "$SIM_ARCH" \
             -derivedDataPath "$DERIVED_DATA_PATH" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
@@ -107,6 +111,7 @@ jobs:
             -project ios/DylibStudioUltimate.xcodeproj \
             -scheme DylibStudioUltimate \
             -destination "platform=iOS Simulator,id=$SIM_ID" \
+            -arch "$SIM_ARCH" \
             -derivedDataPath "$DERIVED_DATA_PATH" \
             -resultBundlePath dist/SimulatorTests.xcresult \
             CODE_SIGNING_ALLOWED=NO \
