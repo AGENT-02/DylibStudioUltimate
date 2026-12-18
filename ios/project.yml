@@ -16,6 +16,25 @@ settings:
     CODE_SIGNING_ALLOWED: NO
     CODE_SIGNING_REQUIRED: NO
 
+schemes:
+  DylibStudioUltimate:
+    build:
+      targets:
+        DylibStudioUltimate: all
+        DylibStudioUltimateTests: [test]
+    test:
+      config: Debug
+      targets:
+        - DylibStudioUltimateTests
+    run:
+      config: Debug
+    profile:
+      config: Release
+    analyze:
+      config: Debug
+    archive:
+      config: Release
+
 targets:
   DylibStudioUltimate:
     type: application
