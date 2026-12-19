@@ -1,4 +1,4 @@
-# Dylib Studio Ultimate 1.2.0 • iOS engineering preview
+# Dylib Studio Ultimate 1.3.1 • iOS engineering preview
 
 ## Getting the iPhone app
 
@@ -46,3 +46,13 @@ Tap Open one file and select an item. For multiple resources use Import multiple
 Open **Images & URLs** after importing the binary, framework folder, IPA or ZIP. Choose an image, pick a replacement from Photos or Files, check the center crop and save a new copy. The URL tab handles standalone HTTP and HTTPS values in supported string literals and top-level plist, JSON and strings dictionaries. Validation is local and never contacts the endpoint. Shared values can affect multiple screens.
 
 Supported embedded images include complete PNG and JPEG streams in selected regular data sections and recognized Base64 literals. Replacements must fit the original storage. Separate files can grow. Image metadata and exact compression settings may change. Catalog scanning is limited to 256 MiB of input and 1,000 results. Compiled asset catalogs, arbitrary compressed assets and constructed URLs are outside this workflow.
+
+## Deep Scan and the 1.3.1 crash fix
+
+Open **Edit strings → Deep Scan**. Search by text, section name, address, or evidence. Workspace search can also scan up to 32 imported files. Screenshot OCR and assistant requests include the deep results. A match is a candidate for review. Multiple exact matches require manual selection. Swift metadata and runtime identifiers are evidence only.
+
+The engine walks validated ARM64 and ARM64e sections, checks CFString backing locations, scans constants, parses UTF-8 and candidate UTF-16LE runs and recognizes supported Base64, percent, hex, zlib and gzip representations. It follows selected straight-line ARM64 address calculations and arguments into imported functions and Objective-C selector stubs. It can reconstruct constant concatenations and recognize some immediate Swift small-string arguments. Runtime input, arbitrary loops, indirect dispatch, unknown calls and general obfuscation can remain unresolved. Loader-declared encryption is reported without decryption.
+
+The scan caps supplemental data at 24 MiB, additional rows at 12,000, stream probes at 128, expanded streams at 256 KiB each and instruction analysis at 500,000 words per slice. For unencrypted thin images up to 32 MiB, the existing native Rizin session supplies up to 256 reference queries and Ghidra analysis of up to eight related functions. Confidence is descriptive, not a measured accuracy score. Some storage forms can look like text by coincidence. Unsupported representations remain read-only. Canonical Base64 editing is limited to recognized C literals with equal decoded byte lengths, reversible encoding and verification. No inference can guarantee the absence of unknown references.
+
+The 1.3.0 LIEF iOS default logger tried to open /tmp/lief.log before runtime logging options took effect. A denied open can abort the process with SIGABRT. Starting in 1.3.1, the build scopes a file-open adapter to the verified LIEF logging object on a private link copy. It discards writes to that default log in memory without accessing the global temporary directory. The simulator checks that the hook was used during real analysis. A successful simulator run cannot establish physical-device behavior.
