@@ -10,6 +10,7 @@ struct StringEvidence {
     var address:UInt64?
     var readOnly=true
     var encodedSource:String?
+    var loop:LoopSlot?
     var references=[UInt64]()
     var uses=[String]()
     var native=""

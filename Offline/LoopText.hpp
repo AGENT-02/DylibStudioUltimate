@@ -47,7 +47,7 @@ static bool copied(const uint8_t *begin,const uint8_t *end,unsigned src,unsigned
 }
 extern "C" unsigned studioLoopText(const uint8_t *code,size_t size,uint64_t codeVA,
                                    size_t *cursor,const uint8_t *pool,size_t count,
-                                   uint64_t poolVA,size_t *offset,uint8_t *out,unsigned capacity) {
+                                   uint64_t poolVA,size_t *offset,uint8_t *out,unsigned capacity,uint32_t *recipe) {
     using namespace looptext;
     if(!code || !cursor || !pool || !out || !offset || size<4 || *cursor>size) return 0;
     for(size_t i=*cursor;i<=size-4;i+=4) {
@@ -93,6 +93,7 @@ extern "C" unsigned studioLoopText(const uint8_t *code,size_t size,uint64_t code
             if(va<poolVA || va-poolVA>count-n) continue;
             *offset=size_t(va-poolVA);
             unsigned step=(w(16)>>10)&4095;
+            if(recipe) *recipe=k[0]|(k[1]<<8)|(k[2]<<16)|((step&255)<<24);
             for(unsigned x=0;x<n;x++) {
                 unsigned shift=x&7;
                 unsigned lane=(k[2]<<shift)|(k[2]>>(8-shift));
@@ -104,4 +105,18 @@ extern "C" unsigned studioLoopText(const uint8_t *code,size_t size,uint64_t code
     }
     *cursor=size;
     return 0;
+}
+
+// Emit a single fixed-size label. Code and caller-supplied lengths stay intact.
+extern "C" int studioEncodeLabel(uint32_t recipe,const uint8_t *text,size_t size,
+                                 uint8_t *dst,size_t capacity) {
+    if(!text || !dst || size!=capacity || size<3 || size>512) return 0;
+    unsigned first=recipe&255, second=(recipe>>8)&255;
+    unsigned seed=(recipe>>16)&255, stride=recipe>>24;
+    for(unsigned i=0;i<size;i++) {
+        unsigned shift=i&7;
+        unsigned lane=(seed<<shift)|(seed>>(8-shift));
+        dst[i]=uint8_t(((text[i]^first)-stride*i)^second^lane);
+    }
+    return 1;
 }

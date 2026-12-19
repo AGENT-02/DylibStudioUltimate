@@ -247,6 +247,9 @@ struct Assistant: View {
             }
             TextField(l("New value","القيمة الجديدة"),text:$replacement,axis:.vertical)
                 .foregroundStyle(.purple).onChange(of:replacement) {_,_ in approval=nil}
+            if let slot=selected.evidence?.loop {
+                LoopFit(slot:slot,original:selected.text,ar:ar,value:$replacement)
+            }
             if let approved=approval {
                 Text(l("Reparsed successfully. Binary changes require re-signing.","تم التحقق. يجب إعادة توقيع الملف الثنائي."))
                 Button(l("Approve and save copy","موافقة وحفظ نسخة")) {
@@ -264,8 +267,36 @@ struct Assistant: View {
                         try Task.checkCancellation()
                         if key==selected.id && replacement==value {approval=digest}
                     }
-                }.disabled(busy || replacement.isEmpty)
+                }.disabled(busy || replacement.isEmpty || (selected.evidence?.loop?.range.count ?? replacement.utf8.count) != replacement.utf8.count)
             }
+            }
+        }
+    }
+}
+
+struct LoopFit:View {
+    let slot:LoopSlot
+    let original:String
+    let ar:Bool
+    @Binding var value:String
+    var body:some View {
+        let gap=slot.range.count-value.utf8.count
+        let url=ResourceItem.valid(original)
+        Text("UTF-8 • \(value.utf8.count) / \(slot.range.count) "+(ar ? "بايت" : "bytes"))
+            .foregroundStyle(gap==0 ? Color.green : gap<0 ? Color.red : Color.secondary)
+        Text(ar ? "يجب مطابقة عدد البايتات تماماً. يتغير النص في كل مواضع استخدامه." : "Match the byte count exactly. All uses of this shared value change together.").font(.footnote)
+        if gap>0 && !value.isEmpty {
+            if url {
+                if ResourceItem.valid(value) && !value.contains("#") {
+                    Button(ar ? "إضافة جزء # للرابط لملء المساحة" : "Fit with a URL fragment") {
+                        value += "#"+String(repeating:"_",count:gap-1)
+                    }
+                    Text(ar ? "الجزء بعد # لا يُرسل إلى خادم HTTP. قد يؤثر على سلوك التطبيق." : "HTTP requests omit the fragment. Apps may still interpret it.").font(.caption)
+                }
+            } else {
+                Button(ar ? "إضافة مسافات في النهاية" : "Add trailing spaces to fit") {
+                    value += String(repeating:" ",count:gap)
+                }
             }
         }
     }

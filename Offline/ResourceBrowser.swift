@@ -126,6 +126,9 @@ struct ResourceReview:View {
                     Section(l("New URL","الرابط الجديد")) {
                         TextField("https://",text:$link,axis:.vertical).keyboardType(.URL).autocorrectionDisabled().textInputAutocapitalization(.never)
                             .environment(\.layoutDirection,.leftToRight).onChange(of:link) {_,_ in preview=nil;error=""}
+                        if case .link(let label)=item.location,let slot=label.evidence?.loop {
+                            LoopFit(slot:slot,original:original,ar:ar,value:$link)
+                        }
                         if case .link(let label)=item.location,let slot=label.literal {
                             Text("\(slot.wide ? link.utf16.count*2 : link.utf8.count) / \(slot.count) "+l("bytes","بايت"))
                         }

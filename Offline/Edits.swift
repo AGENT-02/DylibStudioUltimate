@@ -141,6 +141,7 @@ struct LabelDocument {
         guard let original=labels.first(where:{$0.id==key}),!replacement.isEmpty,
               replacement != original.text,!replacement.contains("\0"),replacement.utf8.count<=max(16384,original.text.utf8.count) else {throw EditError.invalid}
         guard original.editable else {throw EditError.unsafe}
+        if let slot=original.evidence?.loop {return try slot.replace(bytes,old:original.text,new:replacement)}
         if let source=original.evidence?.encodedSource {
             let plain=try LabelDocument(url,data:bytes)
             guard let saved=plain.labels.first(where:{$0.id==source}),let slot=saved.literal,
@@ -197,8 +198,12 @@ struct LabelDocument {
             if let mode=try fm.attributesOfItem(atPath:url.path)[.posixPermissions] as? NSNumber {
                 try fm.setAttributes([.posixPermissions:mode.intValue & 0o777],ofItemAtPath:dest.path)
             }
-            let verified=try LabelDocument(dest)
+            let verified=try LabelDocument(dest,allowEmpty:true)
             guard verified.digest==approved else {throw EditError.unsafe}
+            if let slot=labels.first(where:{$0.id==key})?.evidence?.loop {
+                _=try slot.verify(verified.bytes,value:replacement)
+                return dest
+            }
             if let source=labels.first(where:{$0.id==key})?.evidence?.encodedSource {
                 guard verified.labels.contains(where:{$0.id==source && Data(base64Encoded:$0.text)==Data(replacement.utf8)}) else {throw EditError.unsafe}
             } else if !verified.labels.contains(where:{$0.id==key && $0.text==replacement}) {throw EditError.unsafe}

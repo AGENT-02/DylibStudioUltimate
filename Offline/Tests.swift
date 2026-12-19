@@ -133,11 +133,25 @@ func testDeep(_ file:URL) async throws ->String {
     let doc=try LabelDocument(file)
     let result=try await doc.deepScan()
     let catalog=try ResourceCatalog(file,archive:nil)
-    guard let title=result.labels.first(where:{$0.text=="بحث جديد"}), !title.editable,
+    guard let title=result.labels.first(where:{$0.text=="بحث جديد"}), title.editable,
           title.searchable.localizedCaseInsensitiveContains("جديد"), title.evidence?.references.isEmpty==false,
           let link=result.labels.first(where:{$0.text=="https://example.org/picture.png?a=12800"}),
-          !link.editable,catalog.items.contains(where:{$0.link==link.text}),
+          link.editable,let resource=catalog.items.first(where:{$0.link==link.text}),
           (try? result.preview(key:title.id,replacement:"Test"))==nil else {throw EngineFailure("ARM64 runtime text or URL lookup failed")}
+    let renamed="اسم جديد"
+    let site="https://example.org/picture.png?a=25800"
+    let changed=try result.preview(key:title.id,replacement:renamed)
+    let saved=try result.commit(key:title.id,replacement:renamed,approved:hash(changed))
+    let fresh=try await LabelDocument(saved).deepScan()
+    guard let restored=fresh.labels.first(where:{$0.text==renamed}),
+          try fresh.preview(key:restored.id,replacement:title.text)==doc.bytes,
+          try LabelDocument(file).digest==doc.digest,
+          (try? result.preview(key:title.id,replacement:renamed+"!"))==nil else {throw EditError.unsafe}
+    let fromBrowser=try catalog.prepare(resource,link:site,picture:nil)
+    let fromEditor=try result.preview(key:link.id,replacement:site)
+    guard fromBrowser==fromEditor else {throw EditError.unsafe}
+    let editedURL=try catalog.save(resource,preview:fromBrowser)
+    guard try ResourceCatalog(editedURL,archive:nil).items.contains(where:{$0.link==site}) else {throw EditError.unsafe}
     let notes=result.labels.prefix(24).map {String($0.text.prefix(50))+" • "+($0.evidence?.kind ?? "-")}.joined(separator:", ")
     guard let hidden=result.labels.first(where:{$0.text=="Advanced controls"}),
           hidden.evidence?.storage.contains("__TEXT,__const")==true,
@@ -176,5 +190,5 @@ func testDeep(_ file:URL) async throws ->String {
           try LabelDocument(file).digest==doc.digest,
           (try? result.preview(key:resolved.id,replacement:"Proposed much longer title"))==nil else {throw EditError.unsafe}
     let usage=result.labels.compactMap {$0.evidence?.uses.joined(separator:" ")}.filter{!$0.isEmpty}
-    return "PASS: \(file.lastPathComponent) ARM64 loop Arabic and URL lookup, const, DATA_CONST, zlib Arabic, runtime concatenation, Vision OCR → proposed change, ambiguity refusal, Base64 re-encode, unsafe refusal • \(result.scanNote ?? "") • \(usage.joined(separator:", "))"
+    return "PASS: \(file.lastPathComponent) ARM64 loop Arabic and URL edit, export, reversal, const, DATA_CONST, zlib Arabic, runtime concatenation, Vision OCR → proposed change, ambiguity refusal, Base64 re-encode, unsafe refusal • \(result.scanNote ?? "") • \(usage.joined(separator:", "))"
 }

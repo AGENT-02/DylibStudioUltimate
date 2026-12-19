@@ -149,6 +149,7 @@ struct ResourceCatalog {
         if case .link(let label)=item.location {
             guard label.editable else {throw EditError.unsafe}
             guard ResourceItem.valid(link) else {throw EditError.invalid}
+            if let slot=label.evidence?.loop {return try slot.replace(data,old:label.text,new:link)}
             return try LabelDocument(item.file,data:data).preview(key:label.id,replacement:link)
         }
         guard let picture else {throw EditError.invalid}
