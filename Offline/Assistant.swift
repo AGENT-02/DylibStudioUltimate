@@ -33,6 +33,7 @@ struct Assistant: View {
     @State private var shot:Picture?
     @State private var recognized=[String]()
     @State private var filter=""
+    @State private var pageHistory=[Int]()
     @State private var includeEvidence=false
     @State private var job:Task<Void,Never>?
     func l(_ en:String,_ arabic:String)->String {ar ? arabic : en}
@@ -44,6 +45,34 @@ struct Assistant: View {
             defer {busy=false}
             do {try await block()} catch is CancellationError {} catch {self.error=error.localizedDescription}
         }
+    }
+    func page(_ doc:LabelDocument,_ skip:Int,history:[Int]) {
+        let query=filter
+        run {
+            let next=try await doc.searching(query,skip:skip)
+            let ready:LabelDocument
+            if doc.scanNote != nil {ready=try await next.deepScan()} else {ready=next}
+            try Task.checkCancellation()
+            document=ready
+            pageHistory=history
+        }
+    }
+    @ViewBuilder func windowBar(_ doc:LabelDocument,_ page:StringWindow)->some View {
+        let start=page.kept==0 ? 0:page.skip+1
+        Text("\(start)–\(page.skip+page.kept) / \(page.matches) "+l("matching literals","نص مطابق")+" • \(page.total) "+l("total","إجمالي"))
+            .font(.caption.monospacedDigit())
+        Text(l("Search checks all literal sections. Deep Scan adds evidence for this page and separate recovered results.","يشمل البحث جميع أقسام النصوص. يضيف الفحص العميق أدلة لهذه الصفحة ونتائج أخرى مسترجعة.")).font(.caption)
+        HStack {
+            Button(l("Previous","السابق")) {
+                if let previous=pageHistory.last {self.page(doc,previous,history:Array(pageHistory.dropLast()))}
+            }.disabled(pageHistory.isEmpty || filter != page.query)
+            Spacer()
+            Button(l("Search entire file","بحث في الملف كاملاً")) {self.page(doc,0,history:[])}
+            Spacer()
+            Button(l("Next","التالي")) {
+                self.page(doc,page.skip+page.kept,history:pageHistory+[page.skip])
+            }.disabled(!page.more || filter != page.query || !page.exact.isEmpty)
+        }.buttonStyle(.borderless).disabled(busy)
     }
     func scan(_ doc:LabelDocument) {
         run {
@@ -75,7 +104,9 @@ struct Assistant: View {
             }
             #endif
             guard let request=intent else {throw EditError.invalid}
-            let scanned=try await doc.deepScan()
+            let relevant=try await doc.searching(exact:Set([request.original]+recognized))
+            let scanned=try await relevant.deepScan()
+            if doc.paging != nil {pageHistory=[]}
             try Task.checkCancellation()
             document=scanned
             guard let label=ScreenMatch.resolve(request,labels:scanned.labels,lines:recognized) else {
@@ -98,7 +129,9 @@ struct Assistant: View {
             try Task.checkCancellation()
             shot=pair.0;recognized=pair.1
             if let current=document {
-                let scanned=try await current.deepScan()
+                let relevant=try await current.searching(exact:Set(pair.1))
+                let scanned=try await relevant.deepScan()
+                pageHistory=[]
                 try Task.checkCancellation()
                 document=scanned
                 let candidates=ScreenMatch.exact(pair.1,labels:scanned.labels)
@@ -167,6 +200,8 @@ struct Assistant: View {
                         Toggle(l("Include analysis-only results","إظهار نتائج التحليل الإضافية"),isOn:$includeEvidence)
                     }
                     TextField(l("Search strings or offsets","ابحث عن نص أو عنوان"),text:$filter).autocorrectionDisabled()
+                        .submitLabel(.search).onSubmit {if doc.paging != nil && !busy {page(doc,0,history:[])}}
+                    if let paging=doc.paging {windowBar(doc,paging)}
                     ForEach(doc.labels.filter {(includeEvidence || $0.editable) && (filter.isEmpty || $0.searchable.localizedCaseInsensitiveContains(filter))}) { label in
                         Button {select(label)} label:{
                             VStack(alignment:.leading) {
@@ -202,7 +237,11 @@ struct Assistant: View {
             if document==nil {
                 run {
                     filter=initialQuery;includeEvidence = !initialQuery.isEmpty
-                    let loaded=try await Task.detached {try LabelDocument(file,allowEmpty:true)}.value
+                    let input=file
+                    let load=Task.detached(priority:.userInitiated) {try LabelDocument(input,allowEmpty:true)}
+                    let base=try await withTaskCancellationHandler(operation:{try await load.value},onCancel:{load.cancel()})
+                    let loaded:LabelDocument
+                    if initialQuery.isEmpty {loaded=base} else {loaded=try await base.searching(initialQuery)}
                     try Task.checkCancellation()
                     document=loaded
                     if loaded.labels.isEmpty || !initialQuery.isEmpty {

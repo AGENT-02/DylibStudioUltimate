@@ -103,14 +103,14 @@ struct LabelDocument {
     let digest:String
     var labels:[LabelValue]
     var scanNote:String?
+    var paging:StringWindow?
     private let field:MenuField?
     private let values:[String:Any]
     private let json:Bool
     private let format:PropertyListSerialization.PropertyListFormat
 
-    init(_ source:URL, data:Data? = nil, allowEmpty:Bool = false) throws {
-        let input=try data ?? Data(contentsOf:source,options:.mappedIfSafe)
-        guard input.count <= 128*1024*1024 else {throw CocoaError(.fileReadTooLarge)}
+    init(_ source:URL, data:Data? = nil, allowEmpty:Bool = false,focus:Int?=nil) throws {
+        let input=try data ?? Data(contentsOf:source,options:.alwaysMapped)
         bytes=input;url=source;digest=hash(input)
         let ext=source.pathExtension.lowercased()
         json=ext=="json"
@@ -130,7 +130,9 @@ struct LabelDocument {
         } else {
             let slot=try? MenuField(input)
             field=slot; values=[:]
-            var all=try LiteralIndex.read(input)
+            let page=StringWindow(focus:focus,limit:input.count>32*1024*1024 ? 2048:12000)
+            var all=try LiteralIndex.read(input,window:page)
+            if page.more && focus==nil {paging=page}
             if let slot { all.insert(LabelValue(id:"menuTitle",text:slot.text),at:0) }
             labels=all
         }
@@ -149,14 +151,14 @@ struct LabelDocument {
             return try slot.replace(bytes,old:original.text,new:replacement)
         }
         if let info=original.evidence,let source=info.encodedSource {
-            let plain=try LabelDocument(url,data:bytes)
+            let plain=try LabelDocument(url,data:bytes,focus:original.literal?.start)
             guard let saved=plain.labels.first(where:{$0.id==source}),let slot=saved.literal,
                   info.encoded(original.text)==saved.text,
                   original.text.utf8.count==replacement.utf8.count else {throw EditError.capacity}
             let encoded=info.encoded(replacement)
             guard encoded.utf8.count==saved.text.utf8.count else {throw EditError.capacity}
             let output=try plain.preview(key:source,replacement:encoded)
-            let checked=try LabelDocument(url,data:output)
+            let checked=try LabelDocument(url,data:output,focus:slot.start)
             guard let label=checked.labels.first(where:{$0.id==source}),label.literal?.lengths==slot.lengths,
                   label.text==encoded else {throw EditError.unsafe}
             let probe=DeepIndex(output,ordinary:[label])
@@ -184,7 +186,7 @@ struct LabelDocument {
             let check=try LabelDocument(url,data:result)
             guard NSDictionary(dictionary:next).isEqual(to:check.values) else {throw EditError.unsafe}
         }
-        guard try LabelDocument(url,data:result).labels.contains(where:{$0.id==key && $0.text==replacement}) else {throw EditError.unsafe}
+        guard try LabelDocument(url,data:result,focus:original.literal?.start).labels.contains(where:{$0.id==key && $0.text==replacement}) else {throw EditError.unsafe}
         return result
     }
     func commit(key:String,replacement:String,approved:String) throws -> URL {
@@ -207,7 +209,7 @@ struct LabelDocument {
             if let mode=try fm.attributesOfItem(atPath:url.path)[.posixPermissions] as? NSNumber {
                 try fm.setAttributes([.posixPermissions:mode.intValue & 0o777],ofItemAtPath:dest.path)
             }
-            let verified=try LabelDocument(dest,allowEmpty:true)
+            let verified=try LabelDocument(dest,allowEmpty:true,focus:labels.first(where:{$0.id==key})?.literal?.start)
             guard verified.digest==approved else {throw EditError.unsafe}
             if let slot=labels.first(where:{$0.id==key})?.evidence?.loop {
                 _=try slot.verify(verified.bytes,value:replacement)

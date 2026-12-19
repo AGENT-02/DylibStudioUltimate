@@ -99,8 +99,7 @@ struct LoopSlot:Equatable {
               try bytes[range].elementsEqual(encode(old)) else {throw EditError.changed}
         let payload=try encode(new)
         let pcs=try verify(bytes,value:old)
-        var result=bytes
-        result.replaceSubrange(range,with:payload)
+        let result=try patchedImage(bytes,[(range,payload)])
         guard result.count==bytes.count,try verify(result,value:new)==pcs else {throw EditError.unsafe}
         return result
     }

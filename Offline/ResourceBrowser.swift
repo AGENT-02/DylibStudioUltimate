@@ -96,7 +96,7 @@ struct ResourceReview:View {
                     let input=try await load()
                     let result=try catalog.prepare(item,link:value,picture:input)
                     if case .base64(let label,let prefix)=item.location {
-                        let doc=try LabelDocument(item.file,data:result)
+                        let doc=try LabelDocument(item.file,data:result,focus:label.literal?.start)
                         guard let changed=doc.labels.first(where:{$0.id==label.id}),
                               let bytes=Data(base64Encoded:String(changed.text.dropFirst(prefix.count))) else {throw EditError.unsafe}
                         return (result,try Picture(data:bytes))

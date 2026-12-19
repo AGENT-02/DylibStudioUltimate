@@ -18,10 +18,12 @@ struct Literal {
         var encoded=try encode(value)
         let size=encoded.count/(wide ? 2 : 1)
         encoded.append(Data(count:count-encoded.count))
-        data.replaceSubrange(start..<start+count,with:encoded)
+        var changes=[(start..<start+count,encoded)]
         for offset in lengths {
-            for i in 0..<8 {data[offset+i]=UInt8(truncatingIfNeeded:size>>(8*i))}
+            let bytes=Data((0..<8).map {UInt8(truncatingIfNeeded:size>>(8*$0))})
+            changes.append((offset..<offset+8,bytes))
         }
+        data=try patchedImage(data,changes)
     }
 }
 
@@ -36,7 +38,7 @@ enum LiteralIndex {
         let indirect:Int
         let stride:Int
     }
-    static func read(_ d:Data, deep:DeepIndex? = nil, loops:DeepIndex? = nil, media:((Range<Int>)->Void)? = nil) throws -> [LabelValue] {
+    static func read(_ d:Data, window:StringWindow?=nil, deep:DeepIndex? = nil, loops:DeepIndex? = nil, media:((Range<Int>)->Void)? = nil) throws -> [LabelValue] {
         let bad=EditError.unsafe
         func word(_ at:Int)->Int {
             d.withUnsafeBytes {Int(UInt32(littleEndian:$0.loadUnaligned(fromByteOffset:at,as:UInt32.self)))}
@@ -47,14 +49,18 @@ enum LiteralIndex {
         func name(_ at:Int)->String {String(decoding:d[at..<at+16].prefix(while:{$0 != 0}),as:UTF8.self)}
         guard d.count>=32 else {throw EditError.unsupported}
         var slices=[0..<d.count]
-        if word(0)==0xbebafeca {
+        if word(0)==0xbebafeca || word(0)==0xbfbafeca {
+            let wide=word(0)==0xbfbafeca, width=wide ? 32:20
             func be(_ p:Int)->Int {Int(UInt32(word(p)).byteSwapped)}
             let n=be(4)
-            guard n>0,n<=32,d.count>=8+20*n else {throw bad}
+            guard n>0,n<=32,d.count>=8+width*n else {throw bad}
             slices=[]
             for i in 0..<n {
-                let p=8+i*20,off=be(p+8),size=be(p+12)
-                guard off>=8+20*n,size>=32,off+size<=d.count,!slices.contains(where:{$0.overlaps(off..<off+size)}) else {throw bad}
+                let p=8+i*width
+                let start64=wide ? long(p+8).byteSwapped:UInt64(be(p+8))
+                let size64=wide ? long(p+16).byteSwapped:UInt64(be(p+12))
+                guard let off=Int(exactly:start64),let size=Int(exactly:size64) else {throw bad}
+                guard off>=8+width*n,size>=32,off+size<=d.count,!slices.contains(where:{$0.overlaps(off..<off+size)}) else {throw bad}
                 slices.append(off..<off+size)
             }
         }
@@ -115,39 +121,60 @@ enum LiteralIndex {
             for section in sections where ["__data","__const","__images","__assets","__image"].contains(section.name) {
                 media?(section.range)
             }
-            var references=[UInt64:[Int]]()
+            if deep != nil || (loops != nil && media == nil) {continue}
+            // Compact CFString links avoid a dictionary and an allocated array per address.
+            var links=[(target:UInt64,record:Int)]()
+            let pools=sections.filter {$0.name=="__cstring" || $0.name=="__ustring"}
+            guard !pools.isEmpty else {continue}
+            let low=pools.map(\.address).min() ?? 0
+            var high:UInt64=0
+            for pool in pools {
+                guard pool.address<=UInt64.max-UInt64(pool.range.count) else {throw bad}
+                high=max(high,pool.address+UInt64(pool.range.count))
+            }
             for section in sections where section.name=="__cfstring" {
-                guard section.range.count%32==0,section.range.count<=16*1024*1024 else {throw bad}
+                guard section.range.count%32==0 else {throw bad}
                 for record in stride(from:section.range.lowerBound,to:section.range.upperBound,by:32) {
                     let raw=long(record+16)
                     // Absolute targets and the low target field of common chained rebases.
                     for target in Set([raw,raw&0xfffffffff,imageBase &+ (raw&0xfffffffff),imageBase &+ (raw&0xffffffff)]) {
-                        references[target,default:[]].append(record)
+                        if target>=low && target<high {
+                            guard links.count<4_000_000 else {throw EditError.unsafe}
+                            links.append((target,record))
+                        }
                     }
                 }
             }
-            let targets=references.keys.sorted()
+            try Task.checkCancellation()
+            links.sort {$0.target==$1.target ? $0.record<$1.record : $0.target<$1.target}
             for section in sections where section.name=="__cstring" || section.name=="__ustring" {
                 let wide=section.name=="__ustring",step=wide ? 2 : 1
                 var offset=section.range.lowerBound
-                var next=0
+                var next=0,checkAt=offset
                 while offset+step<=section.range.upperBound {
+                    if offset>=checkAt {try Task.checkCancellation();checkAt=offset+65536}
                     let start=offset
-                    while offset+step<=section.range.upperBound && (d[offset] != 0 || (wide && d[offset+1] != 0)) {offset+=step}
+                    while offset+step<=section.range.upperBound && (d[offset] != 0 || (wide && d[offset+1] != 0)) {
+                        offset+=step
+                        if offset>=checkAt {try Task.checkCancellation();checkAt=offset+65536}
+                    }
                     let count=offset-start
                     offset+=step
                     guard count>0,count<=4_000_000,offset<=section.range.upperBound else {continue}
+                    if let focus=window?.focus,focus != start {continue}
                     let va=section.address &+ UInt64(start-section.range.lowerBound)
-                    while next<targets.count && targets[next]<va {next+=1}
-                    let records=references[va] ?? []
-                    let idx=next+(records.isEmpty ? 0 : 1)
-                    if idx<targets.count,targets[idx]<va &+ UInt64(count) {continue}
+                    while next<links.count && links[next].target<va {next+=1}
+                    let first=next
+                    while next<links.count && links[next].target==va {next+=1}
+                    if next<links.count,links[next].target<va+UInt64(count) {continue}
+                    guard next-first<=65536 else {continue}
+                    let records=links[first..<next].map(\.record)
                     guard records.allSatisfy({long($0+24)==UInt64(count/step) && word($0+8)&0xffff==(wide ? 0x7d0 : 0x7c8)}),
                           let text=String(data:d[start..<start+count],encoding:wide ? .utf16LittleEndian : .utf8),
                           !text.isEmpty,!text.contains("\0") else {continue}
                     let literal=Literal(start:start,count:count,wide:wide,arch:arch,lengths:records.map {$0+24})
+                    if let window,!window.accepts(literal,text) {continue}
                     result.append(LabelValue(id:literal.id,text:text,literal:literal))
-                    if result.count>250000 {throw CocoaError(.fileReadTooLarge)}
                 }
             }
         }

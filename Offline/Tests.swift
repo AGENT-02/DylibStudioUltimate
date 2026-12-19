@@ -11,6 +11,8 @@ func integrationTests() async {
     }
     do {
         record(try nativeCheck())
+        let largeFixture=docs.deletingLastPathComponent().appendingPathComponent("tmp/Large.dylib")
+        record(try await largeFileTest(largeFixture))
         let tmp=docs.deletingLastPathComponent().appendingPathComponent("tmp")
         record(try ordinaryTest(tmp.appendingPathComponent("Ordinary.dylib")))
         record(try ordinaryTest(tmp.appendingPathComponent("Ordinary.framework/Ordinary")))
@@ -235,4 +237,29 @@ func testDeep(_ file:URL) async throws ->String {
           (try? result.preview(key:resolved.id,replacement:"Proposed much longer title"))==nil else {throw EditError.unsafe}
     let usage=result.labels.compactMap {$0.evidence?.uses.joined(separator:" ")}.filter{!$0.isEmpty}
     return "PASS: \(file.lastPathComponent) hex/percent edits, large ARM64 duplicate loop discovery, Arabic and URL edit, export, reversal, const, DATA_CONST, zlib Arabic, runtime concatenation, Vision OCR → proposed change, ambiguity refusal, Base64 re-encode, unsafe refusal • \(result.scanNote ?? "") • \(usage.joined(separator:", "))"
+}
+
+func largeFileTest(_ file:URL) async throws ->String {
+    let started=Date()
+    let doc=try LabelDocument(file)
+    guard doc.bytes.count>128*1024*1024,let page=doc.paging,page.total>=250050,
+          page.more,page.kept<=2048 else {throw EngineFailure("Large file was not paged")}
+    let second=try await doc.searching(skip:page.kept)
+    guard second.labels.first?.id != doc.labels.first?.id else {throw EngineFailure("Page repeated")}
+    let end=try await doc.searching(skip:page.total-1)
+    guard let last=end.labels.last,last.text.hasPrefix("Navigation item") else {throw EngineFailure("Missing final literal")}
+    let found=try await doc.searching(last.text)
+    guard found.labels.count==1,found.labels.first?.id==last.id else {throw EngineFailure("Full search missed final literal")}
+    let exact=try await doc.searching(exact:[last.text])
+    guard exact.labels.first?.id==last.id else {throw EngineFailure("Exact match failed")}
+    let replacement="القائمة"
+    let preview=try found.preview(key:last.id,replacement:replacement)
+    let saved=try found.commit(key:last.id,replacement:replacement,approved:hash(preview))
+    defer {try? fm.removeItem(at:saved.deletingLastPathComponent())}
+    let reopened=try LabelDocument(saved)
+    let match=try await reopened.searching(replacement)
+    guard match.labels.first?.id==last.id,match.labels.first?.text==replacement,
+          preview.count==doc.bytes.count,reopened.digest==hash(preview),
+          hash(try Data(contentsOf:file,options:.alwaysMapped))==doc.digest else {throw EngineFailure("Large export mismatch")}
+    return "PASS: large ARM64 dylib • \(doc.bytes.count) bytes • \(page.total) strings • \(page.kept) on first page • last literal search, Arabic preview, commit and reopen • original preserved • \(Date().timeIntervalSince(started)) s"
 }

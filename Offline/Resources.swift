@@ -113,9 +113,12 @@ struct ResourceCatalog {
         } else {
             var spans=[Range<Int>]()
             let loops=DeepIndex(data,ordinary:[])
-            labels=try LiteralIndex.read(data,loops:loops) { section in
+            let window=StringWindow(limit:20000)
+            window.resourcesOnly=true
+            labels=try LiteralIndex.read(data,window:window,loops:loops) { section in
                 if spans.count<1000 {spans+=Embedded.find(data,in:section)}
             }
+            if window.more {limited=true}
             labels=loops.rows.filter {ResourceItem.valid($0.text)} + labels
             for span in spans {
                 if items.count>=1000 {limited=true;return}
@@ -150,7 +153,7 @@ struct ResourceCatalog {
             guard label.editable else {throw EditError.unsafe}
             guard ResourceItem.valid(link) else {throw EditError.invalid}
             if let slot=label.evidence?.loop {return try slot.replace(data,old:label.text,new:link)}
-            return try LabelDocument(item.file,data:data).preview(key:label.id,replacement:link)
+            return try LabelDocument(item.file,data:data,focus:label.literal?.start).preview(key:label.id,replacement:link)
         }
         guard let picture else {throw EditError.invalid}
         let original=try Picture(data:item.imageData(data))
@@ -159,13 +162,13 @@ struct ResourceCatalog {
         case .base64(let label,let prefix):
             let encoded=try Embedded.render(picture,for:original,capacity:nil)
             let text=prefix+encoded.base64EncodedString()
-            return try LabelDocument(item.file,data:data).preview(key:label.id,replacement:text)
+            return try LabelDocument(item.file,data:data,focus:label.literal?.start).preview(key:label.id,replacement:text)
         case .embedded(let span):
             let encoded=try Embedded.render(picture,for:original,capacity:span.count)
             var output=data
             output.replaceSubrange(span,with:encoded)
             var valid=false
-            _=try LiteralIndex.read(output) {section in
+            _=try LiteralIndex.read(output,window:StringWindow(limit:0)) {section in
                 if section.contains(span.lowerBound),span.upperBound<=section.upperBound,
                    Embedded.end(output,start:span.lowerBound,limit:span.upperBound)==span.upperBound {valid=true}
             }

@@ -61,10 +61,11 @@ struct UniversalStrings:View {
                         if Task.isCancelled {return}
                         do {
                             let doc=try await Task.detached {try LabelDocument(file,allowEmpty:true)}.value
-                            let result=try await doc.deepScan()
+                            let relevant=try await doc.searching(query)
+                            let result=try await relevant.deepScan()
                             let q=query
                             let found=await Task.detached {result.labels.filter {$0.searchable.localizedCaseInsensitiveContains(q)}}.value
-                            if let first=found.first {hits.append(Hit(id:file,sample:String(first.text.prefix(200)),count:found.count))}
+                            if let first=found.first {hits.append(Hit(id:file,sample:String(first.text.prefix(200)),count:found.count+(relevant.paging.map {max(0,$0.matches-$0.kept)} ?? 0)))}
                         } catch is CancellationError {return}
                         catch {skipped+=1}
                         attempted+=1
