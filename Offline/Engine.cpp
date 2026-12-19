@@ -208,8 +208,17 @@ unsigned studioLiefLogOpens(void) {return studioLogOpens.load();}
 // Caller verifies the whole __text fingerprint before and after. The row
 // objects and their ownership remain intact. Only the NSArray input changes.
 extern "C" int studioAboutLayout(uint8_t *code,size_t size,int hide) {
-    if(!code || size!=0x1742fc || (hide!=0 && hide!=1)) return 0;
+    if(!code || (size!=0x1742fc && size!=0x2a389c) || (hide!=0 && hide!=1)) return 0;
     auto word=[&](size_t pc){return looptext::read(code+(pc-0x4000));};
+    if(size==0x2a389c) {
+        if(word(0x32320)!=0xf90213e0 || word(0x32330)!=0xf90217e0 ||
+           word(0x32444)!=0x911083e2 || word(0x3244c)!=0x9409e595) return 0;
+        const uint32_t last[]={0xf9021be0,0xf90217e0}, count[]={0x52800063,0x52800043};
+        if(word(0x32438)!=last[1-hide] || word(0x32448)!=count[1-hide]) return 0;
+        memcpy(code+(0x32438-0x4000),last+hide,4);
+        memcpy(code+(0x32448-0x4000),count+hide,4);
+        return 1;
+    }
     // Three adjacent object stores, followed by arrayWithObjects:count:.
     if(word(0x1837c)!=0xf9020fe8 || word(0x18390)!=0xf90213e8 ||
        word(0x18624)!=0x911063e2 || word(0x1862c)!=0x94058aed) return 0;

@@ -33,6 +33,7 @@ struct Assistant: View {
     @State private var shot:Picture?
     @State private var recognized=[String]()
     @State private var filter=""
+    @State private var includeEvidence=false
     @State private var job:Task<Void,Never>?
     func l(_ en:String,_ arabic:String)->String {ar ? arabic : en}
     var current:LabelValue? {document?.labels.first {$0.id==key}}
@@ -156,18 +157,21 @@ struct Assistant: View {
                     Section(l("Screenshot candidates","تطابقات لقطة الشاشة")) {
                         ForEach(matches.prefix(50)) { item in
                             Button {select(item)} label:{
-                                Label(item.text,systemImage:item.editable ? "pencil" : "lock")
+                                Label(item.text,systemImage:item.editable ? "pencil" : "info.circle")
                             }
                         }
                     }
                 }
                 Section(l("Strings","النصوص")+" (\(doc.labels.count))") {
+                    if doc.scanNote != nil {
+                        Toggle(l("Include analysis-only results","إظهار نتائج التحليل الإضافية"),isOn:$includeEvidence)
+                    }
                     TextField(l("Search strings or offsets","ابحث عن نص أو عنوان"),text:$filter).autocorrectionDisabled()
-                    ForEach(doc.labels.filter {filter.isEmpty || $0.searchable.localizedCaseInsensitiveContains(filter)}) { label in
+                    ForEach(doc.labels.filter {(includeEvidence || $0.editable) && (filter.isEmpty || $0.searchable.localizedCaseInsensitiveContains(filter))}) { label in
                         Button {select(label)} label:{
                             VStack(alignment:.leading) {
                                 if let e=label.evidence {
-                                    Label(e.kind,systemImage:label.editable ? "pencil" : "lock").font(.caption.bold())
+                                    Label(e.kind,systemImage:label.editable ? "pencil" : "info.circle").font(.caption.bold())
                                     if let use=e.uses.first {Text(use).font(.caption2)}
                                 }
                                 Text(verbatim:String(label.text.prefix(360)))
@@ -197,7 +201,7 @@ struct Assistant: View {
         .onAppear {
             if document==nil {
                 run {
-                    filter=initialQuery
+                    filter=initialQuery;includeEvidence = !initialQuery.isEmpty
                     let loaded=try await Task.detached {try LabelDocument(file,allowEmpty:true)}.value
                     try Task.checkCancellation()
                     document=loaded
@@ -219,12 +223,12 @@ struct Assistant: View {
             if let evidence=selected.evidence {
                 Text(verbatim:evidence.summary).font(.caption.monospaced()).textSelection(.enabled).environment(\.layoutDirection,.leftToRight)
                 if evidence.encodedSource != nil {
-                    Text(l("Base64 • replacement must have the same UTF-8 byte count.","يجب تطابق عدد بايتات UTF-8."))
+                    Text(l("Keep both decoded and encoded byte counts unchanged.","يجب تطابق عدد بايتات UTF-8."))
                     Text("\(replacement.utf8.count) / \(selected.text.utf8.count) B")
                 }
             }
             if !selected.editable {
-                Text(l("Read only. Storage boundaries or all contributing references cannot be verified.","للقراءة فقط. تعذر التحقق من حدود التخزين أو المراجع."))
+                Text(l("Analysis result. No verified storage range for this replacement.","نتيجة تحليل. تعذر تحديد مساحة آمنة للتعديل."))
             } else {
             if let slot=selected.literal,selected.evidence?.encodedSource==nil {
                 let used=slot.wide ? replacement.utf16.count*2 : replacement.utf8.count

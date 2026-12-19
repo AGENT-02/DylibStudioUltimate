@@ -10,6 +10,7 @@ struct StringEvidence {
     var address:UInt64?
     var readOnly=true
     var encodedSource:String?
+    var encodingSteps=[TextEncodingStep]()
     var loop:LoopSlot?
     var references=[UInt64]()
     var uses=[String]()
@@ -101,9 +102,9 @@ final class DeepIndex {
         self.arch=arch;byVA=[:];selectors=[:];aliases=[:]
         let ordered=sections.sorted {$0.range.lowerBound<$1.range.lowerBound}
         try loopText(ordered,arch:arch)
-        if BeegramAbout.state(data) != nil {
+        if let about=BeegramAbout.state(data) {
             for i in rows.indices {
-                if let slot=rows[i].evidence?.loop,BeegramAbout.fields.contains(slot.range.lowerBound) {
+                if let slot=rows[i].evidence?.loop,about.layout.fields.contains(slot.range.lowerBound) {
                     rows[i].evidence?.uses.append("Beegram About • changes both name copies • يغيّر نسختي الاسم")
                 }
             }
@@ -157,7 +158,7 @@ final class DeepIndex {
         let lo=s.range.lowerBound
         func evidence(_ p:Int,_ encoding:String)->StringEvidence {
             let va=s.address &+ UInt64(p-lo)
-            let type=s.rawName.hasPrefix("__swift5_") ? "Swift metadata • identifier, read only" : "Data candidate"
+            let type=s.rawName.hasPrefix("__swift5_") ? "Swift metadata • identifier" : "Data candidate"
             return StringEvidence(kind:"Plaintext",storage:title+" • file "+hx(p)+" VA "+hx(va),method:encoding,confidence:type,address:va)
         }
         var p=lo
@@ -211,12 +212,12 @@ final class DeepIndex {
     func decode(_ text:String,info:StringEvidence,index:Int) {
         guard text.utf8.count>=6,text.utf8.count<=8192,!info.storage.contains("__swift5_") else {return}
         var current=text
-        var layers=[String]()
+        var layers=[TextEncodingStep]()
         for _ in 0..<3 {
             let bytes=Array(current.utf8)
             let value:String
             if current.contains("%"),let plain=current.removingPercentEncoding,plain != current {
-                value=plain;layers.append("URL percent escapes")
+                value=plain;layers.append(.percent)
             } else if bytes.count%2==0,bytes.count>=8,current.allSatisfy({$0.isHexDigit && $0.isASCII}) {
                 var raw=Data()
                 for k in stride(from:0,to:bytes.count,by:2) {
@@ -224,15 +225,17 @@ final class DeepIndex {
                     raw.append(x)
                 }
                 guard let plain=String(data:raw,encoding:.utf8) else {return}
-                value=plain;layers.append("Hex")
+                value=plain;layers.append(current==current.uppercased() ? .upperHex : .lowerHex)
             } else if bytes.count%4==0,let raw=Data(base64Encoded:current),raw.base64EncodedString()==current,let plain=String(data:raw,encoding:.utf8) {
-                value=plain;layers.append("Base64")
+                value=plain;layers.append(.base64)
             } else {return}
             guard Self.plausible(value) else {return}
             var evidence=info
-            evidence.kind="Decoded";evidence.method=layers.joined(separator:" → ")+" → UTF-8"
+            evidence.kind="Decoded";evidence.method=layers.map {$0.rawValue}.joined(separator:" → ")+" → UTF-8"
             evidence.confidence="Canonical encoding candidate";evidence.readOnly=true
-            if layers==["Base64"],let literal=rows[index].literal,!literal.wide,literal.lengths.isEmpty {
+            evidence.encodingSteps=layers
+            if let literal=rows[index].literal,!literal.wide,literal.lengths.isEmpty,
+               evidence.encoded(value)==text {
                 evidence.encodedSource=rows[index].id
                 evidence.readOnly=false
             }
@@ -241,5 +244,31 @@ final class DeepIndex {
             }
             current=value
         }
+    }
+}
+
+enum TextEncodingStep:String {
+    case percent="URL percent escapes", upperHex="Hex uppercase", lowerHex="Hex lowercase", base64="Base64"
+    func apply(_ value:String)->String {
+        switch self {
+        case .base64:return Data(value.utf8).base64EncodedString()
+        case .lowerHex,.upperHex:
+            let alphabet=Array((self == .upperHex ? "0123456789ABCDEF":"0123456789abcdef").utf8)
+            var output=[UInt8]()
+            for byte in value.utf8 {
+                output.append(alphabet[Int(byte>>4)])
+                output.append(alphabet[Int(byte&15)])
+            }
+            return String(decoding:output,as:UTF8.self)
+        case .percent:
+            let allowed=CharacterSet(charactersIn:"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+            return value.addingPercentEncoding(withAllowedCharacters:allowed) ?? ""
+        }
+    }
+}
+
+extension StringEvidence {
+    func encoded(_ value:String)->String {
+        encodingSteps.reversed().reduce(value) { current,step in step.apply(current) }
     }
 }

@@ -5,12 +5,14 @@ extension DeepIndex {
     func loopText(_ sections:[Section],arch:String) throws {
         var seen=[Int:Int]()
         var spans=[(Range<Int>,UInt32)]()
-        var budget=2_000_000, limit=512
+        // One complete pass over every supported document, including large __text.
+        // An extra pool may require another pass; bound pathological section tables.
+        var budget=max(data.count,32*1024*1024), limit=12000
         let pools=sections.filter {$0.name=="__const" && $0.segment=="__TEXT"}
         for code in sections where code.segment=="__TEXT" && code.rawName=="__text" {
             for pool in pools {
                 let length=min(budget,code.range.count)
-                guard length>0,limit>0 else {return}
+                guard length==code.range.count,limit>0 else {notes.append("Incomplete ARM64 loop scan");return}
                 budget-=length
                 var cursor=0, offset=0
                 var buffer=[UInt8](repeating:0,count:512)
@@ -46,13 +48,23 @@ extension DeepIndex {
                 }
             }
         }
-        guard limit>0,budget>0 else {return}
+        guard limit>0 else {notes.append("ARM64 loop limit reached");return}
+        let sorted=spans.sorted {$0.0.lowerBound<$1.0.lowerBound}
+        var conflicts=Set<Int>()
+        var active:(Range<Int>,UInt32)?
+        for (range,recipe) in sorted {
+            if let (prior,key)=active,range.overlaps(prior) {
+                if prior != range || key != recipe {
+                    conflicts.insert(prior.lowerBound)
+                    conflicts.insert(range.lowerBound)
+                }
+                if prior.upperBound>=range.upperBound {continue}
+            }
+            active=(range,recipe)
+        }
         for i in seen.values {
             guard let slot=rows[i].evidence?.loop else {continue}
-            let conflict=spans.contains {span,recipe in
-                span.overlaps(slot.range) && (span != slot.range || recipe != slot.recipe)
-            }
-            if !conflict {rows[i].evidence?.readOnly=false}
+            if !conflicts.contains(slot.range.lowerBound) {rows[i].evidence?.readOnly=false}
         }
         if !seen.isEmpty {notes.append("\(arch) • ARM64 loop strings: \(seen.count)")}
     }

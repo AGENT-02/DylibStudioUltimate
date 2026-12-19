@@ -14,6 +14,8 @@ Lother:
 .section __TEXT,__cstring,cstring_literals
 Lencoded:
 .asciz "VXBkYXRlIG1lbnU="
+.asciz "5469746c65206d656e75"
+.asciz "Change%20color"
 .section __TEXT,__text,regular,pure_instructions
 .p2align 2
 .globl _hidden_title

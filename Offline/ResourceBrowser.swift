@@ -120,7 +120,7 @@ struct ResourceReview:View {
                     }
                 }
                 if case .link(let recovered)=item.location,!recovered.editable {
-                    Text(l("Read-only • Constructed at runtime","للقراءة فقط • يُنشأ وقت التشغيل"))
+                    Text(l("Analysis result • Unverified storage","نتيجة تحليل • موقع التخزين غير مؤكد"))
                     Text(verbatim:recovered.evidence?.summary ?? "").font(.caption)
                 } else if let original=item.link {
                     Section(l("New URL","الرابط الجديد")) {

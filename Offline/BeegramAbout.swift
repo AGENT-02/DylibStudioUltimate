@@ -3,34 +3,51 @@ import SwiftUI
 // These offsets are valid only for this exact ARM64 code layout. Signing,
 // avatar and label data are outside the fingerprinted instruction section.
 struct BeegramAbout {
-    static let code=0x4000..<0x1782fc
-    static let fields=[0x1a2360,0x21d84a]
-    static let sites:[[UInt64]]=[[0x14ffc,0x174dc,0x18ff4,0x1a348,0x1b978],[0x16f13c,0x170734]]
+    struct Layout {
+        let code:Range<Int>
+        let fields:[Int]
+        let sites:[[UInt64]]
+        let shown:String
+        let hidden:String
+    }
+    static let layouts=[
+        Layout(code:0x4000..<0x2a789c,fields:[0x2ed0c0,0x3781b2],
+               sites:[[0x2eee8,0x31368,0x32e70,0x34284,0x3524c],[0x204ee8,0x2064e0]],
+               shown:"87b6eac064538fccb07735fac50c4d4278bf23748e2a789e57be351c190cb2fd",
+               hidden:"733841073b61f2518730882282cb7d8b5ce8f58ac47d2bc4a864156b77cbec40"),
+        Layout(code:0x4000..<0x1782fc,fields:[0x1a2360,0x21d84a],
+               sites:[[0x14ffc,0x174dc,0x18ff4,0x1a348,0x1b978],[0x16f13c,0x170734]],
+               shown:"d1a234959f3f8aa9e6df5439f033d9696aa69190674e467cb8c584a4ee2aac29",
+               hidden:"c7269ab905dfca75377cffc54e6df83b6dabfa2922e3c09e953ed3a81e3f0bac")
+    ]
+    let layout:Layout
     let hidden:Bool
     let names:[LabelValue]
     let digest:String
 
-    static func state(_ data:Data)->Bool? {
-        guard data.count>=0x21d859,data.prefix(4)==Data([0xcf,0xfa,0xed,0xfe]) else {return nil}
-        switch hash(Data(data[code])) {
-        case "d1a234959f3f8aa9e6df5439f033d9696aa69190674e467cb8c584a4ee2aac29":return false
-        case "c7269ab905dfca75377cffc54e6df83b6dabfa2922e3c09e953ed3a81e3f0bac":return true
-        default:return nil
+    static func state(_ data:Data)->(layout:Layout,hidden:Bool)? {
+        guard data.prefix(4)==Data([0xcf,0xfa,0xed,0xfe]) else {return nil}
+        for item in layouts where data.count>=item.code.upperBound {
+            let fingerprint=hash(Data(data[item.code]))
+            if fingerprint==item.shown {return (item,false)}
+            if fingerprint==item.hidden {return (item,true)}
         }
+        return nil
     }
     init(_ data:Data) throws {
         guard let state=Self.state(data) else {throw EditError.unsupported}
+        layout=state.layout
         let index=DeepIndex(data,ordinary:[])
         _=try LiteralIndex.read(data,loops:index)
         var found=[LabelValue]()
-        for (i,start) in Self.fields.enumerated() {
+        for (i,start) in state.layout.fields.enumerated() {
             let hits=index.rows.filter {$0.evidence?.loop?.range.lowerBound==start}
             guard hits.count==1,let hit=hits.first,hit.editable,
-                  hit.evidence?.loop?.range.count==15,hit.evidence?.references==Self.sites[i] else {throw EditError.unsafe}
+                  hit.evidence?.loop?.range.count==15,hit.evidence?.references==state.layout.sites[i] else {throw EditError.unsafe}
             found.append(hit)
         }
         names=found
-        hidden=state
+        hidden=state.hidden
         digest=hash(data)
     }
     func apply(_ data:Data,name:String?,hide:Bool) throws ->Data {
@@ -45,12 +62,12 @@ struct BeegramAbout {
             }
         }
         if hide != hidden {
-            var code=Data(data[Self.code])
+            var code=Data(data[layout.code])
             let ok=code.withUnsafeMutableBytes { (raw:UnsafeMutableRawBufferPointer) in
                 studioAboutLayout(raw.bindMemory(to:UInt8.self).baseAddress,raw.count,hide ? 1:0)
             }
             guard ok==1 else {throw EditError.unsafe}
-            result.replaceSubrange(Self.code,with:code)
+            result.replaceSubrange(layout.code,with:code)
         }
         guard result != data,result.count==data.count else {throw EditError.invalid}
         let checked=try Self(result)

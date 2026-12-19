@@ -142,23 +142,26 @@ struct LabelDocument {
               replacement != original.text,!replacement.contains("\0"),replacement.utf8.count<=max(16384,original.text.utf8.count) else {throw EditError.invalid}
         guard original.editable else {throw EditError.unsafe}
         if let slot=original.evidence?.loop {
-            if BeegramAbout.fields.contains(slot.range.lowerBound),BeegramAbout.state(bytes) != nil {
+            if BeegramAbout.state(bytes)?.layout.fields.contains(slot.range.lowerBound)==true {
                 let about=try BeegramAbout(bytes)
                 return try about.apply(bytes,name:replacement,hide:about.hidden)
             }
             return try slot.replace(bytes,old:original.text,new:replacement)
         }
-        if let source=original.evidence?.encodedSource {
+        if let info=original.evidence,let source=info.encodedSource {
             let plain=try LabelDocument(url,data:bytes)
             guard let saved=plain.labels.first(where:{$0.id==source}),let slot=saved.literal,
-                  Data(base64Encoded:saved.text)==Data(original.text.utf8),
+                  info.encoded(original.text)==saved.text,
                   original.text.utf8.count==replacement.utf8.count else {throw EditError.capacity}
-            let encoded=Data(replacement.utf8).base64EncodedString()
+            let encoded=info.encoded(replacement)
             guard encoded.utf8.count==saved.text.utf8.count else {throw EditError.capacity}
             let output=try plain.preview(key:source,replacement:encoded)
             let checked=try LabelDocument(url,data:output)
             guard let label=checked.labels.first(where:{$0.id==source}),label.literal?.lengths==slot.lengths,
-                  Data(base64Encoded:label.text)==Data(replacement.utf8) else {throw EditError.unsafe}
+                  label.text==encoded else {throw EditError.unsafe}
+            let probe=DeepIndex(output,ordinary:[label])
+            probe.decode(label.text,info:StringEvidence(kind:"Plaintext",storage:source,method:"UTF-8",confidence:"Parsed literal"),index:0)
+            guard probe.rows.contains(where:{$0.evidence?.encodedSource==source && $0.text.utf8.elementsEqual(replacement.utf8)}) else {throw EditError.unsafe}
             return output
         }
         var result=bytes
@@ -210,8 +213,8 @@ struct LabelDocument {
                 _=try slot.verify(verified.bytes,value:replacement)
                 return dest
             }
-            if let source=labels.first(where:{$0.id==key})?.evidence?.encodedSource {
-                guard verified.labels.contains(where:{$0.id==source && Data(base64Encoded:$0.text)==Data(replacement.utf8)}) else {throw EditError.unsafe}
+            if let info=labels.first(where:{$0.id==key})?.evidence,let source=info.encodedSource {
+                guard verified.labels.contains(where:{$0.id==source && info.encoded(replacement)==$0.text}) else {throw EditError.unsafe}
             } else if !verified.labels.contains(where:{$0.id==key && $0.text==replacement}) {throw EditError.unsafe}
             return dest
         } catch {try? fm.removeItem(at:directory);throw error}

@@ -133,6 +133,38 @@ func testDeep(_ file:URL) async throws ->String {
     let doc=try LabelDocument(file)
     let result=try await doc.deepScan()
     let catalog=try ResourceCatalog(file,archive:nil)
+    for (before,after) in [("Title menu","Label menu"),("Change color","Select color")] {
+        guard let row=result.labels.first(where:{$0.text==before && $0.editable}) else {throw EditError.unsafe}
+        let patched=try result.preview(key:row.id,replacement:after)
+        guard patched.count==doc.bytes.count,patched != doc.bytes else {throw EditError.unsafe}
+    }
+    // Put the fixture instructions beyond the old cutoff while preserving
+    // virtual addresses for PC-relative loads. The prefix contains no code.
+    let pad=2_100_000
+    let magic=Int(doc.bytes.withUnsafeBytes {UInt32(littleEndian:$0.loadUnaligned(fromByteOffset:0,as:UInt32.self))})
+    guard magic==0xfeedfacf else {throw EditError.invalid}
+    var large=Data(count:pad)
+    large.append(doc.bytes)
+    let enlarged=DeepIndex(large,ordinary:[])
+    let header=DeepIndex(doc.bytes,ordinary:[])
+    var sections=[DeepIndex.Section]()
+    var command=32
+    for _ in 0..<header.word(16) {
+        if header.word(command)==25 {
+            for j in 0..<Int(header.word(command+64)) {
+                let s=command+72+80*j
+                let key=String(decoding:doc.bytes[s..<s+16].prefix(while:{$0 != 0}),as:UTF8.self)
+                guard key=="__text" || key=="__const" else {continue}
+                let start=Int(header.word(s+48)),end=start+Int(header.long(s+40))
+                let shift=key=="__text" ? pad:0
+                sections.append(DeepIndex.Section(name:key,range:(pad+start-shift)..<(pad+end),
+                    address:header.long(s+32) &- UInt64(shift),segment:"__TEXT",rawName:key,flags:0,indirect:0,stride:0))
+            }
+        }
+        command+=Int(header.word(command+4))
+    }
+    try enlarged.loopText(sections,arch:"arm64")
+    guard enlarged.rows.filter({$0.text=="بحث جديد" && $0.editable}).count==2 else {throw EngineFailure("Large loop scan failed")}
     let duplicates=result.labels.filter {$0.text=="بحث جديد" && $0.evidence?.loop != nil}
     guard duplicates.count==2,let title=duplicates.first, title.editable,
           title.searchable.localizedCaseInsensitiveContains("جديد"), title.evidence?.references.isEmpty==false,
@@ -191,5 +223,5 @@ func testDeep(_ file:URL) async throws ->String {
           try LabelDocument(file).digest==doc.digest,
           (try? result.preview(key:resolved.id,replacement:"Proposed much longer title"))==nil else {throw EditError.unsafe}
     let usage=result.labels.compactMap {$0.evidence?.uses.joined(separator:" ")}.filter{!$0.isEmpty}
-    return "PASS: \(file.lastPathComponent) ARM64 duplicate loop discovery, Arabic and URL edit, export, reversal, const, DATA_CONST, zlib Arabic, runtime concatenation, Vision OCR → proposed change, ambiguity refusal, Base64 re-encode, unsafe refusal • \(result.scanNote ?? "") • \(usage.joined(separator:", "))"
+    return "PASS: \(file.lastPathComponent) hex/percent edits, large ARM64 duplicate loop discovery, Arabic and URL edit, export, reversal, const, DATA_CONST, zlib Arabic, runtime concatenation, Vision OCR → proposed change, ambiguity refusal, Base64 re-encode, unsafe refusal • \(result.scanNote ?? "") • \(usage.joined(separator:", "))"
 }
