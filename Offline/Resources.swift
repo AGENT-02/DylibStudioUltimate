@@ -112,9 +112,11 @@ struct ResourceCatalog {
             labels=try LabelDocument(file,data:data).labels
         } else {
             var spans=[Range<Int>]()
-            labels=try LiteralIndex.read(data) { section in
+            let loops=DeepIndex(data,ordinary:[])
+            labels=try LiteralIndex.read(data,loops:loops) { section in
                 if spans.count<1000 {spans+=Embedded.find(data,in:section)}
             }
+            labels=loops.rows.filter {ResourceItem.valid($0.text)} + labels
             for span in spans {
                 if items.count>=1000 {limited=true;return}
                 if let thumb=thumbnail(Data(data[span])) {items.append(item(.embedded(span),thumb))}
@@ -145,6 +147,7 @@ struct ResourceCatalog {
     func prepare(_ item:ResourceItem,link:String,picture:Picture?) throws -> Data {
         let data=try read(item)
         if case .link(let label)=item.location {
+            guard label.editable else {throw EditError.unsafe}
             guard ResourceItem.valid(link) else {throw EditError.invalid}
             return try LabelDocument(item.file,data:data).preview(key:label.id,replacement:link)
         }

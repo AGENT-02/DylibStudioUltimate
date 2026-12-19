@@ -28,3 +28,10 @@ int studioExpand(const uint8_t *,unsigned,uint8_t *,unsigned,unsigned *);
 extern "C"
 #endif
 unsigned studioLiefLogOpens(void);
+
+#ifdef __cplusplus
+extern "C"
+#endif
+unsigned studioLoopText(const uint8_t *code, size_t size, uint64_t codeVA,
+                        size_t *cursor, const uint8_t *pool, size_t count,
+                        uint64_t poolVA, size_t *offset, uint8_t *out, unsigned capacity);

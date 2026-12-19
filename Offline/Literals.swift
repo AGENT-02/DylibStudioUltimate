@@ -36,7 +36,7 @@ enum LiteralIndex {
         let indirect:Int
         let stride:Int
     }
-    static func read(_ d:Data, deep:DeepIndex? = nil, media:((Range<Int>)->Void)? = nil) throws -> [LabelValue] {
+    static func read(_ d:Data, deep:DeepIndex? = nil, loops:DeepIndex? = nil, media:((Range<Int>)->Void)? = nil) throws -> [LabelValue] {
         let bad=EditError.unsafe
         func word(_ at:Int)->Int {
             d.withUnsafeBytes {Int(UInt32(littleEndian:$0.loadUnaligned(fromByteOffset:at,as:UInt32.self)))}
@@ -108,6 +108,7 @@ enum LiteralIndex {
                 let ordered=ranges.sorted {$0.lowerBound<$1.lowerBound}
                 for (a,b) in zip(ordered,ordered.dropFirst()) where a.overlaps(b) {throw bad}
             }
+            try loops?.loopText(sections,arch:arch)
             if let deep {
                 try deep.slice(slice,arch:arch,sections:sections,base:imageBase)
             }

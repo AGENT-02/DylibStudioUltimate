@@ -99,6 +99,7 @@ final class DeepIndex {
     func slice(_ bounds:Range<Int>,arch:String,sections:[Section],base:UInt64) throws {
         self.arch=arch;byVA=[:];selectors=[:];aliases=[:]
         let ordered=sections.sorted {$0.range.lowerBound<$1.range.lowerBound}
+        try loopText(ordered,arch:arch)
         let keys=ordinary.keys.sorted()
         var cursor=0
         for s in ordered {

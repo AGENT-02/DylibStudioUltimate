@@ -202,3 +202,5 @@ extern "C" FILE *studioLiefOpen(const char *path,const char *mode) {
 }
 unsigned studioLiefLogOpens(void) {return studioLogOpens.load();}
 #endif
+
+#include "LoopText.hpp"
