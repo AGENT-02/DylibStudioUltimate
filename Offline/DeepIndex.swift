@@ -33,6 +33,14 @@ extension LabelDocument {
                 _=try LiteralIndex.read(bytes,deep:index)
             }
             try Task.checkCancellation()
+            for i in index.rows.indices {
+                guard let source=index.rows[i].evidence?.encodedSource,
+                      let start=index.rows[i].literal?.start,let j=index.ordinary[start],
+                      index.rows[j].id==source,let sourceInfo=index.rows[j].evidence else {continue}
+                index.rows[i].evidence?.references=sourceInfo.references
+                index.rows[i].evidence?.uses=sourceInfo.uses.map {"Encoded storage • "+$0}
+                if sourceInfo.readOnly {index.rows[i].evidence?.readOnly=true}
+            }
             result.labels=index.rows
             result.scanNote=index.notes.joined(separator:"\n")
             return result
@@ -144,7 +152,7 @@ final class DeepIndex {
             return StringEvidence(kind:"Plaintext",storage:title+" • file "+hx(p)+" VA "+hx(va),method:encoding,confidence:type,address:va)
         }
         var p=lo
-        while p<hi && extra<12000 {
+        while p<hi && extra<12000 && streams<128 {
             if p&4095==0 {try Task.checkCancellation()}
             if streams<128,p+2<hi,(data[p]==0x78 && [1,94,156,218].contains(data[p+1]) || data[p]==31 && data[p+1]==139) {
                 streams+=1
@@ -155,15 +163,20 @@ final class DeepIndex {
                 if length>0,consumed>0 {
                     var info=evidence(p,"zlib/gzip • \(consumed) bytes, checksum validated")
                     info.kind="Decoded";info.confidence="Validated stream"
-                    for line in output.prefix(Int(length)).split(separator:0).prefix(32) {
+                    for line in output.prefix(Int(length)).split(separator:0,maxSplits:32).prefix(32) {
                         if let value=String(data:line,encoding:.utf8),Self.plausible(value) {_=add(value,info)}
                     }
                     p+=Int(consumed);continue
                 }
             }
-            if data[p]==0 {p+=1;continue}
+            p+=1
+        }
+        p=lo
+        while p<hi && extra<12000 {
+            if p&4095==0 {try Task.checkCancellation()}
+            if data[p]<32 {p+=1;continue}
             let start=p
-            while p<hi && data[p] != 0 {p+=1}
+            while p<hi && data[p]>=32 {p+=1}
             guard p-start>=3,p-start<=8192,let text=String(data:data[start..<p],encoding:.utf8),Self.plausible(text) else {continue}
             let info=evidence(start,"UTF-8 data run")
             if let i=add(text,info),let va=info.address {byVA[va]=i;decode(text,info:info,index:i)}
@@ -214,7 +227,9 @@ final class DeepIndex {
                 evidence.encodedSource=rows[index].id
                 evidence.readOnly=false
             }
-            _=add(value,evidence)
+            if let added=add(value,evidence),evidence.encodedSource != nil {
+                rows[added].literal=rows[index].literal
+            }
             current=value
         }
     }

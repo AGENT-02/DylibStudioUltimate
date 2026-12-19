@@ -37,8 +37,8 @@ for sdk in ${1:-iphoneos iphonesimulator}; do
   sed -e 's/$(EXECUTABLE_NAME)/Studio/g' -e 's/$(PRODUCT_NAME)/Studio/g' -e 's/$(PRODUCT_BUNDLE_IDENTIFIER)/app.dylibstudio.ultimate/g' ios/DylibStudioUltimate/Resources/Info.plist > "$app/Info.plist"
   plutil -insert MinimumOSVersion -string 18.5 "$app/Info.plist"
   plutil -insert UIDeviceFamily -json '[1,2]' "$app/Info.plist"
-  plutil -replace CFBundleVersion -string 6 "$app/Info.plist"
-  plutil -replace CFBundleShortVersionString -string 1.3.0 "$app/Info.plist"
+  plutil -replace CFBundleVersion -string 7 "$app/Info.plist"
+  plutil -replace CFBundleShortVersionString -string 1.3.1 "$app/Info.plist"
   plutil -insert CFBundleDocumentTypes -json '[{"CFBundleTypeName":"Studio file","CFBundleTypeRole":"Viewer","LSHandlerRank":"Alternate","LSItemContentTypes":["public.data"]}]' "$app/Info.plist"
   plutil -insert CFBundleSupportedPlatforms -json "[\"$platform\"]" "$app/Info.plist"
   plutil -convert binary1 "$app/Info.plist"
@@ -49,7 +49,7 @@ for sdk in ${1:-iphoneos iphonesimulator}; do
   xcrun --sdk "$sdk" swiftc -swift-version 5 -parse-as-library -sdk "$root" -target "$target" -O -import-objc-header Offline/API.h Offline/*.swift "$sdk/core.o" "$sdk/RizinPrintC.o" "$lib" -lc++ -lsqlite3 -lz -lbz2 -liconv -framework Accelerate -framework Metal -framework MetalKit -framework Foundation -framework Vision -framework LocalAuthentication -framework Security -framework CoreML -o "$app/Studio"
   xcrun otool -L "$app/Studio"
   xcrun nm "$app/Studio" > "$sdk/symbols.txt"
-  for symbol in _ds_session_decompile_function_json _ds_assemble_arm64_json _ds_llm_load_model_json _ds_macho_analyze_json; do
+  for symbol in _studioLiefOpen _ds_session_decompile_function_json _ds_assemble_arm64_json _ds_llm_load_model_json _ds_macho_analyze_json; do
     grep " $symbol$" "$sdk/symbols.txt"
   done
   if [[ "$sdk" == iphoneos ]]; then

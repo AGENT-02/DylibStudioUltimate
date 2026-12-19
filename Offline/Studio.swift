@@ -242,6 +242,15 @@ struct Home: View {
                     if busy {ProgressView()}
                     if !status.isEmpty {Text(status).font(.callout).textSelection(.enabled)}
                 }
+                if !search.isEmpty {
+                    NavigationLink {
+                        UniversalStrings(files:items,query:search,ar:ar) {original,output in
+                            items.insert(output,at:0)
+                            origin=nil;versions=[original,output]
+                            open(output,at:1)
+                        }
+                    } label:{Label(l("Search recovered text across files","بحث في نصوص الملفات"),systemImage:"magnifyingglass")}
+                }
                 if !search.isEmpty,let r=report {
                     NavigationLink {
                         Assistant(file:r.url,ar:ar,initialQuery:search) {output in

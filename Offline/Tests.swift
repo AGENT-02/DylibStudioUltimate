@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 
 func integrationTests() async {
     let engine=Analyzer.shared
@@ -14,6 +15,8 @@ func integrationTests() async {
         record(try ordinaryTest(tmp.appendingPathComponent("Ordinary.dylib")))
         record(try ordinaryTest(tmp.appendingPathComponent("Ordinary.framework/Ordinary")))
         for cpu in ["arm64","arm64e"] {record(try await testDeep(tmp.appendingPathComponent("Deep-"+cpu+".dylib")))}
+        guard studioLiefLogOpens()>0 else {throw EngineFailure("LIEF did not reach the sandbox-safe log sink")}
+        record("PASS: LIEF logger redirected to memory during Deep Scan, opens: \(studioLiefLogOpens())")
         try testResources(tmp)
         record("PASS: binary URL replacement, rejection of oversized URLs, embedded PNG replacement, Base64 discovery, framework logo, IPA image and longer config URL")
         let source=docs.deletingLastPathComponent().appendingPathComponent("tmp/Example.dylib")
@@ -142,12 +145,30 @@ func testDeep(_ file:URL) async throws ->String {
           resolved.evidence?.kind=="Decoded",resolved.editable else {
         throw EngineFailure("Deep discovery failure \(file.lastPathComponent) \(result.scanNote ?? "") • "+notes)
     }
-    let output=try result.preview(key:resolved.id,replacement:"Review menu")
+    let screen=try await MainActor.run { () throws ->Picture in
+        let fmt=UIGraphicsImageRendererFormat()
+        fmt.scale=1
+        let renderer=UIGraphicsImageRenderer(size:CGSize(width:880,height:220),format:fmt)
+        let image=renderer.image { ctx in
+            UIColor.white.setFill()
+            ctx.fill(CGRect(x:0,y:0,width:880,height:220))
+            ("Update menu" as NSString).draw(at:CGPoint(x:60,y:40),withAttributes:[.font:UIFont.systemFont(ofSize:96),.foregroundColor:UIColor.black])
+        }
+        guard let cg=image.cgImage else {throw EditError.invalid}
+        return Picture(crop:cg)
+    }
+    let lines=try screen.recognize().components(separatedBy:.newlines)
+    guard let prompt=Intent.parse("Replace this label with Review menu"),
+          ScreenMatch.resolve(prompt,labels:result.labels,lines:lines)?.id==resolved.id,
+          ScreenMatch.resolve(prompt,labels:result.labels,lines:["Account options","Update menu"])==nil else {
+        throw EngineFailure("Screenshot matching failed: "+lines.joined(separator:", "))
+    }
+    let output=try result.preview(key:resolved.id,replacement:prompt.replacement)
     let copy=try result.commit(key:resolved.id,replacement:"Review menu",approved:hash(output))
     let reread=try LabelDocument(copy)
     guard reread.labels.contains(where:{Data(base64Encoded:$0.text)==Data("Review menu".utf8)}),
           try LabelDocument(file).digest==doc.digest,
           (try? result.preview(key:resolved.id,replacement:"Proposed much longer title"))==nil else {throw EditError.unsafe}
     let usage=result.labels.compactMap {$0.evidence?.uses.joined(separator:" ")}.filter{!$0.isEmpty}
-    return "PASS: \(file.lastPathComponent) const, DATA_CONST, zlib Arabic, runtime concatenation, Base64 re-encode, unsafe refusal • \(result.scanNote ?? "") • \(usage.joined(separator:", "))"
+    return "PASS: \(file.lastPathComponent) const, DATA_CONST, zlib Arabic, runtime concatenation, Vision OCR → proposed change, ambiguity refusal, Base64 re-encode, unsafe refusal • \(result.scanNote ?? "") • \(usage.joined(separator:", "))"
 }

@@ -24,3 +24,7 @@ int studioDeflate(const uint8_t *,unsigned,uint8_t *,unsigned);
 extern "C"
 #endif
 int studioExpand(const uint8_t *,unsigned,uint8_t *,unsigned,unsigned *);
+#ifdef __cplusplus
+extern "C"
+#endif
+unsigned studioLiefLogOpens(void);

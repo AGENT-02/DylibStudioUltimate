@@ -36,7 +36,30 @@ extension DeepIndex {
     func interpret(bounds:Range<Int>,sections:[Section]) throws {
         let names=imports(bounds,sections)
         var reg=[Int:Value]()
-        var uses=0,operations=0,joins=0
+        var uses=0,operations=0,joins=0,unresolved=0
+        var codeStart:UInt64=0
+        var startOffset=0
+        func unknown(_ role:String,_ pc:UInt64) {
+            guard unresolved<128 else {return}
+            unresolved+=1
+            let loc=arch+" • __text • file "+hx(UInt64(startOffset) &+ (pc &- codeStart))+" VA "+hx(pc)
+            var e=StringEvidence(kind:"Unresolved",storage:loc,method:"No supported constant for the argument",confidence:"Call site only",address:pc)
+            e.references=[pc]
+            e.uses=[role]
+            _=self.add(role,e)
+        }
+        func smallString(_ first:UInt64,_ last:UInt64)->String? {
+            let tag=Int(last>>56)
+            let count=tag&15
+            guard [0xe0,0xa0].contains(tag&240),count>=3 else {return nil}
+            var raw=[UInt8]()
+            for word in [first,last] {
+                for byte in 0..<8 {raw.append(UInt8(truncatingIfNeeded:word>>(byte*8)))}
+            }
+            guard raw[count..<15].allSatisfy({$0==0}),let value=String(bytes:raw.prefix(count),encoding:.utf8),
+                  Self.plausible(value),value.utf8.allSatisfy({$0<128})==(tag&0x40 != 0) else {return nil}
+            return value
+        }
         func literal(_ value:Value?)->Int? {
             switch value {
             case .address(let pointer):return byVA[aliases[pointer] ?? pointer]
@@ -82,6 +105,7 @@ extension DeepIndex {
             return aliases[slot].flatMap{selectors[$0]}
         }
         for s in sections where s.rawName=="__text" {
+            codeStart=s.address;startOffset=s.range.lowerBound
             reg.removeAll()
             for p in stride(from:s.range.lowerBound,to:s.range.upperBound-3,by:4) {
                 operations+=1
@@ -95,6 +119,7 @@ extension DeepIndex {
                     let address=add(page ? pc & ~4095 : pc,page ? imm*4096 : imm)
                     reg[rd] = .address(address)
                     if !page {assign(rd,.address(address),pc)}
+                    reg[31]=nil
                 } else if op&0xff800000==0x91000000 {
                     if case .address(let a)=reg[rn],rn != 31 {
                         assign(rd,.address(a &+ UInt64(op>>10&4095) * (op&0x400000==0 ? 1:4096)),pc)
@@ -128,14 +153,31 @@ extension DeepIndex {
                                 if sel.hasPrefix("localizedString") {rows[i].evidence?.readOnly=true}
                             }
                         }
-                    } else if symbol.contains("SwiftUI") || symbol.hasPrefix("_$s7SwiftUI") {
-                        for register in 0...3 {
-                            if let i=literal(reg[register]) {reference(i,pc,"SwiftUI call argument x\(register) • "+String(symbol.prefix(120)))}
+                        if literal(reg[2])==nil,["setTitle:","setText:","setTitle:forState:","setMessage:","alertControllerWithTitle:message:preferredStyle:","actionWithTitle:style:handler:"].contains(sel) {
+                            unknown("Objective-C "+sel,pc)
                         }
+                    } else if symbol.contains("SwiftUI") || symbol.hasPrefix("_$s7SwiftUI") {
+                        var resolved=false
+                        for register in 0...3 {
+                            let use="SwiftUI call argument x\(register) • "+String(symbol.prefix(120))
+                            if let i=literal(reg[register]) {
+                                reference(i,pc,use);resolved=true
+                            } else if case .address(let first)=reg[register],case .address(let last)=reg[register+1],let text=smallString(first,last) {
+                                var info=StringEvidence(kind:"Reconstructed",storage:arch+" • call "+hx(pc),method:"Swift small String ABI • UTF-8 register pair",confidence:"ABI candidate",address:pc)
+                                info.uses=[use];info.references=[pc]
+                                _=self.add(text,info);resolved=true
+                            }
+                        }
+                        if !resolved {unknown("SwiftUI "+String(symbol.prefix(120)),pc)}
                     }
                     for i in 0...18 {reg[i]=nil}
                     reg[0]=output
                     if op>>31==0 {reg.removeAll()}
+                } else if op&0xffe0fc00==0xca000000 {
+                    // A concrete EOR between two known immediate register values.
+                    if case .address(let lhs)=reg[rn],case .address(let rhs)=reg[Int(op>>16&31)] {
+                        assign(rd,.address(lhs^rhs),pc)
+                    } else {reg[rd]=nil}
                 } else if op==0xd503201f || op&0xffc00000==0xf9000000 {
                     continue
                 } else if op&0xff800000==0xd2800000 || op&0xff800000==0xf2800000 {

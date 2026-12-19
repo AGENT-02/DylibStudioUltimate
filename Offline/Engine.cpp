@@ -183,3 +183,22 @@ int studioExpand(const uint8_t *src,unsigned length,uint8_t *dest,unsigned cap,u
     inflateEnd(&z);
     return size;
 }
+
+#if defined(__APPLE__)
+#include <atomic>
+#include <cstdio>
+#include <cstring>
+
+// LIEF's iOS default file logger opens /tmp/lief.log before its logging level
+// can be changed. spdlog is built without exceptions and aborts on open failure.
+// The build redirects only LIEF logging.cpp.o's fopen import to this adapter.
+static std::atomic<unsigned> studioLogOpens{0};
+static int discardLiefMessage(void *,const char *,int length) {return length;}
+extern "C" FILE *studioLiefOpen(const char *path,const char *mode) {
+    if (std::strcmp(path,"/tmp/lief.log")!=0) return std::fopen(path,mode);
+    FILE *sink=funopen(&studioLogOpens,nullptr,discardLiefMessage,nullptr,nullptr);
+    if (sink) ++studioLogOpens;
+    return sink;
+}
+unsigned studioLiefLogOpens(void) {return studioLogOpens.load();}
+#endif

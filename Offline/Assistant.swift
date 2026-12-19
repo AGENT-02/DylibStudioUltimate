@@ -52,7 +52,7 @@ struct Assistant: View {
         }
     }
     func matches(_ value:String,_ doc:LabelDocument)->[LabelValue] {
-        doc.labels.filter { $0.text.precomposedStringWithCanonicalMapping==value.precomposedStringWithCanonicalMapping }
+        ScreenMatch.exact([value],labels:doc.labels)
     }
     func ask(_ doc:LabelDocument) {
         let query=prompt
@@ -77,7 +77,7 @@ struct Assistant: View {
             let scanned=try await doc.deepScan()
             try Task.checkCancellation()
             document=scanned
-            guard let label=request.resolve(scanned.labels) else {
+            guard let label=ScreenMatch.resolve(request,labels:scanned.labels,lines:recognized) else {
                 filter=request.original;replacement=request.replacement
                 throw EditError.ambiguous
             }
@@ -100,8 +100,7 @@ struct Assistant: View {
                 let scanned=try await current.deepScan()
                 try Task.checkCancellation()
                 document=scanned
-                let hits=Set(pair.1.map {$0.precomposedStringWithCanonicalMapping})
-                let candidates=scanned.labels.filter {hits.contains($0.text.precomposedStringWithCanonicalMapping)}
+                let candidates=ScreenMatch.exact(pair.1,labels:scanned.labels)
                 if candidates.count==1 {filter=candidates[0].text}
                 history.append(l("Exact screenshot matches: ","تطابقات لقطة الشاشة: ")+String(candidates.count))
             }
@@ -152,6 +151,16 @@ struct Assistant: View {
                     }
                 }
 
+                if !recognized.isEmpty {
+                    let matches=ScreenMatch.exact(recognized,labels:doc.labels)
+                    Section(l("Screenshot candidates","تطابقات لقطة الشاشة")) {
+                        ForEach(matches.prefix(50)) { item in
+                            Button {select(item)} label:{
+                                Label(item.text,systemImage:item.editable ? "pencil" : "lock")
+                            }
+                        }
+                    }
+                }
                 Section(l("Strings","النصوص")+" (\(doc.labels.count))") {
                     TextField(l("Search strings or offsets","ابحث عن نص أو عنوان"),text:$filter).autocorrectionDisabled()
                     ForEach(doc.labels.filter {filter.isEmpty || $0.searchable.localizedCaseInsensitiveContains(filter)}) { label in
@@ -217,7 +226,7 @@ struct Assistant: View {
             if !selected.editable {
                 Text(l("Read only. Storage boundaries or all contributing references cannot be verified.","للقراءة فقط. تعذر التحقق من حدود التخزين أو المراجع."))
             } else {
-            if let slot=selected.literal {
+            if let slot=selected.literal,selected.evidence?.encodedSource==nil {
                 let used=slot.wide ? replacement.utf16.count*2 : replacement.utf8.count
                 Text((slot.wide ? "UTF-16LE" : slot.lengths.isEmpty ? "UTF-8" : "ASCII") + " • " + String(used) + " / " + String(slot.count) + l(" bytes"," بايت"))
                     .foregroundStyle(used>slot.count ? Color.red : Color.secondary)
