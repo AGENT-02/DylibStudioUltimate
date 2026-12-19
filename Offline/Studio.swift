@@ -340,6 +340,9 @@ struct Home: View {
     }
     @ViewBuilder func details(_ r: Report) -> some View {
         Section {
+            if r.url.pathExtension.lowercased()=="dylib" {
+                NavigationLink {ExportAuditView(file:r.url,ar:ar)} label:{Label(l("Verify export","التحقق من التصدير"),systemImage:"doc.text.magnifyingglass")}
+            }
             if r.hasAbout {
                 NavigationLink {
                     AboutEditor(file:r.url,ar:ar) { output in

@@ -110,6 +110,7 @@ struct AboutEditor:View {
         Form {
             if let saved {
                 Label(l("Saved and verified","تم الحفظ والتحقق"),systemImage:"checkmark.circle")
+                NavigationLink(l("Verify export","التحقق من التصدير")) {ExportAuditView(file:saved,ar:ar)}
                 ShareLink(item:saved) {Text(l("Export edited dylib","تصدير الملف المعدل"))}
             } else if let model {
                 Section(l("Developer name","اسم المطور")) {

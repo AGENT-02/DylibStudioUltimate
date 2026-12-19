@@ -30,6 +30,17 @@ func integrationTests() async {
         record("PASS: Arabic commit, verified export, \(ms) ms")
         let zipURL=source.deletingLastPathComponent().appendingPathComponent("Package.ipa")
         let zip=try Archive(Data(contentsOf:zipURL))
+        let auditBytes=try Data(contentsOf:tmp.appendingPathComponent("Audit.dylib"))
+        guard case .checked(let clean)=PageAudit.inspect(auditBytes),
+              !clean.isEmpty,clean.allSatisfy({$0.different==0}) else {throw EngineFailure("Signed fixture verification failed")}
+        var altered=auditBytes
+        altered[24] ^= 1
+        guard case .checked(let changes)=PageAudit.inspect(altered),
+              changes.allSatisfy({$0.different==1}),
+              case .invalid=PageAudit.inspect(Data(auditBytes.dropLast())),
+              try ExportAudit.package(zip,matching:"Example.dylib").first?.digest==input.digest,
+              try ExportAudit.package(zip,matching:"Absent.dylib").isEmpty else {throw EngineFailure("Export audit mutation, truncation or package mismatch")}
+        record("PASS: signed Mach-O page hashes, changed page, truncated signature and IPA comparison")
         guard let item=zip.entries.first(where:{$0.name.hasSuffix("Example.dylib")}),
               try zip.content(item)==input.bytes else {throw EditError.invalid}
         let out=try MemberOrigin(archive:zip,file:zipURL,digest:hash(zip.bytes),entry:item).rebuild(updated)
