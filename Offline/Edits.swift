@@ -141,7 +141,13 @@ struct LabelDocument {
         guard let original=labels.first(where:{$0.id==key}),!replacement.isEmpty,
               replacement != original.text,!replacement.contains("\0"),replacement.utf8.count<=max(16384,original.text.utf8.count) else {throw EditError.invalid}
         guard original.editable else {throw EditError.unsafe}
-        if let slot=original.evidence?.loop {return try slot.replace(bytes,old:original.text,new:replacement)}
+        if let slot=original.evidence?.loop {
+            if BeegramAbout.fields.contains(slot.range.lowerBound),BeegramAbout.state(bytes) != nil {
+                let about=try BeegramAbout(bytes)
+                return try about.apply(bytes,name:replacement,hide:about.hidden)
+            }
+            return try slot.replace(bytes,old:original.text,new:replacement)
+        }
         if let source=original.evidence?.encodedSource {
             let plain=try LabelDocument(url,data:bytes)
             guard let saved=plain.labels.first(where:{$0.id==source}),let slot=saved.literal,

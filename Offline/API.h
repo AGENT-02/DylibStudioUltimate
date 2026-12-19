@@ -39,3 +39,7 @@ unsigned studioLoopText(const uint8_t *code, size_t size, uint64_t codeVA,
 extern "C"
 #endif
 int studioEncodeLabel(uint32_t recipe, const uint8_t *text, size_t size, uint8_t *dst, size_t capacity);
+#ifdef __cplusplus
+extern "C"
+#endif
+int studioAboutLayout(uint8_t *code, size_t size, int hide);

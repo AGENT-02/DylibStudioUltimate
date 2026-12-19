@@ -133,7 +133,8 @@ func testDeep(_ file:URL) async throws ->String {
     let doc=try LabelDocument(file)
     let result=try await doc.deepScan()
     let catalog=try ResourceCatalog(file,archive:nil)
-    guard let title=result.labels.first(where:{$0.text=="بحث جديد"}), title.editable,
+    let duplicates=result.labels.filter {$0.text=="بحث جديد" && $0.evidence?.loop != nil}
+    guard duplicates.count==2,let title=duplicates.first, title.editable,
           title.searchable.localizedCaseInsensitiveContains("جديد"), title.evidence?.references.isEmpty==false,
           let link=result.labels.first(where:{$0.text=="https://example.org/picture.png?a=12800"}),
           link.editable,let resource=catalog.items.first(where:{$0.link==link.text}),
@@ -190,5 +191,5 @@ func testDeep(_ file:URL) async throws ->String {
           try LabelDocument(file).digest==doc.digest,
           (try? result.preview(key:resolved.id,replacement:"Proposed much longer title"))==nil else {throw EditError.unsafe}
     let usage=result.labels.compactMap {$0.evidence?.uses.joined(separator:" ")}.filter{!$0.isEmpty}
-    return "PASS: \(file.lastPathComponent) ARM64 loop Arabic and URL edit, export, reversal, const, DATA_CONST, zlib Arabic, runtime concatenation, Vision OCR → proposed change, ambiguity refusal, Base64 re-encode, unsafe refusal • \(result.scanNote ?? "") • \(usage.joined(separator:", "))"
+    return "PASS: \(file.lastPathComponent) ARM64 duplicate loop discovery, Arabic and URL edit, export, reversal, const, DATA_CONST, zlib Arabic, runtime concatenation, Vision OCR → proposed change, ambiguity refusal, Base64 re-encode, unsafe refusal • \(result.scanNote ?? "") • \(usage.joined(separator:", "))"
 }

@@ -68,12 +68,14 @@ struct Report {
     let hex: String
     let archive: Archive?
     let picture: Picture?
+    let hasAbout:Bool
     let editable: String?
     init(_ file: URL) throws {
         let data = try Data(contentsOf:file,options:.mappedIfSafe)
         if ["ipa","zip"].contains(file.pathExtension.lowercased()) {
             archive = try Archive(data)
         } else {archive = nil}
+        hasAbout = file.pathExtension.lowercased()=="dylib" && BeegramAbout.state(data) != nil
         picture = try? Picture(file)
         url = file
         digest = hash(data)
@@ -338,6 +340,15 @@ struct Home: View {
     }
     @ViewBuilder func details(_ r: Report) -> some View {
         Section {
+            if r.hasAbout {
+                NavigationLink {
+                    AboutEditor(file:r.url,ar:ar) { output in
+                        items.insert(output,at:0)
+                        versions=Array(versions.prefix(index+1))+[output]
+                        open(output,at:index+1)
+                    }
+                } label:{Label(l("Beegram About","حول Beegram"),systemImage:"person.text.rectangle")}
+            }
             NavigationLink {
                 ResourceBrowser(file:r.url,archive:r.archive,ar:ar) { output in
                     items.insert(output,at:0)

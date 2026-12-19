@@ -24,6 +24,7 @@ static bool copied(const uint8_t *begin,const uint8_t *end,unsigned src,unsigned
     unsigned pending[64]={};
     for(auto p=begin;p<end;p+=4) {
         Word w=read(p);
+        if(p==begin && (w&0xffc003e0)==0xf90003e0 && (w&31)!=src) continue; // scheduled spill
         if((w&0xffc00000)==0xd1000000 || (w&0xffc00000)==0x91000000) continue;
         bool vector=(w&0x04000000)!=0;
         bool load=(w&0x400000)!=0;
@@ -84,7 +85,17 @@ extern "C" unsigned studioLoopText(const uint8_t *code,size_t size,uint64_t code
             unsigned src=page&31;
             if((page&0x9f000000)!=0x90000000 || src==31 ||
                add!=(0x91000000|(add&0x3ffc00)|(src<<5)|src) ||
-               w(j-1)!=0xd2800009 || w(j-2)!=0x52800008) continue;
+               src==8 || src==9) continue;
+            // A compiler may schedule the frame spill between counter setup
+            // and the first source load. Accept only the exact dataflow.
+            int z=j;
+            auto pageLoad=[&](int pos){
+                Word a=w(pos),l=w(pos+1),d=w(pos+2);
+                return (a&0x9f00001f)==0x9000000a && (l&0xffc003ff)==0xf940014a && d==0xf940014a;
+            };
+            if(size_t(96-4*j)<=i && pageLoad(j-4) && (w(j-1)&0xffe00fff)==0xf80003aa) z-=4;
+            else if(size_t(92-4*j)<=i && pageLoad(j-3) && (w(j+2)&0xffc003ff)==0xf90003ea && src!=10) z-=3;
+            if(w(z-1)!=0xd2800009 || w(z-2)!=0x52800008) continue;
             if(!copied(code+i-72+(j+2)*4,code+i-72+start*4,src,n)) continue;
             int64_t pages=((page>>5&524287)*4+(page>>29&3));
             if(pages>=1048576) pages-=2097152;

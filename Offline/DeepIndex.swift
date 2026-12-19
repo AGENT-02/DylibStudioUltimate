@@ -101,6 +101,13 @@ final class DeepIndex {
         self.arch=arch;byVA=[:];selectors=[:];aliases=[:]
         let ordered=sections.sorted {$0.range.lowerBound<$1.range.lowerBound}
         try loopText(ordered,arch:arch)
+        if BeegramAbout.state(data) != nil {
+            for i in rows.indices {
+                if let slot=rows[i].evidence?.loop,BeegramAbout.fields.contains(slot.range.lowerBound) {
+                    rows[i].evidence?.uses.append("Beegram About • changes both name copies • يغيّر نسختي الاسم")
+                }
+            }
+        }
         let keys=ordinary.keys.sorted()
         var cursor=0
         for s in ordered {
