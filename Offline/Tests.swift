@@ -13,6 +13,7 @@ func integrationTests() async {
         let tmp=docs.deletingLastPathComponent().appendingPathComponent("tmp")
         record(try ordinaryTest(tmp.appendingPathComponent("Ordinary.dylib")))
         record(try ordinaryTest(tmp.appendingPathComponent("Ordinary.framework/Ordinary")))
+        for cpu in ["arm64","arm64e"] {record(try await testDeep(tmp.appendingPathComponent("Deep-"+cpu+".dylib")))}
         try testResources(tmp)
         record("PASS: binary URL replacement, rejection of oversized URLs, embedded PNG replacement, Base64 discovery, framework logo, IPA image and longer config URL")
         let source=docs.deletingLastPathComponent().appendingPathComponent("tmp/Example.dylib")
@@ -123,4 +124,30 @@ func testResources(_ tmp:URL) throws {
     guard let member=checked.entries.first(where:{$0.name==icon.path}),try checked.content(member)==newIcon else {throw EditError.unsafe}
     let config=try package.prepare(site,link:"https://example.org/longer/path",picture:nil)
     _=try package.save(site,preview:config)
+}
+
+func testDeep(_ file:URL) async throws ->String {
+    let doc=try LabelDocument(file)
+    let result=try await doc.deepScan()
+    let notes=result.labels.prefix(24).map {String($0.text.prefix(50))+" • "+($0.evidence?.kind ?? "-")}.joined(separator:", ")
+    guard let hidden=result.labels.first(where:{$0.text=="Advanced controls"}),
+          hidden.evidence?.storage.contains("__TEXT,__const")==true,
+          hidden.evidence?.references.isEmpty==false,
+          result.labels.contains(where:{$0.text=="Display preferences" && $0.evidence?.storage.contains("__DATA_CONST")==true}),
+          result.labels.contains(where:{$0.text=="خيارات إضافية" && $0.evidence?.kind=="Decoded"}),
+          let combined=result.labels.first(where:{$0.text=="Account options" && $0.evidence?.kind=="Reconstructed"}),
+          !combined.editable,
+          (try? result.preview(key:combined.id,replacement:"Not allowed"))==nil,
+          let resolved=Intent(original:"Update menu",replacement:"Review menu").resolve(result.labels),
+          resolved.evidence?.kind=="Decoded",resolved.editable else {
+        throw EngineFailure("Deep discovery failure \(file.lastPathComponent) \(result.scanNote ?? "") • "+notes)
+    }
+    let output=try result.preview(key:resolved.id,replacement:"Review menu")
+    let copy=try result.commit(key:resolved.id,replacement:"Review menu",approved:hash(output))
+    let reread=try LabelDocument(copy)
+    guard reread.labels.contains(where:{Data(base64Encoded:$0.text)==Data("Review menu".utf8)}),
+          try LabelDocument(file).digest==doc.digest,
+          (try? result.preview(key:resolved.id,replacement:"Proposed much longer title"))==nil else {throw EditError.unsafe}
+    let usage=result.labels.compactMap {$0.evidence?.uses.joined(separator:" ")}.filter{!$0.isEmpty}
+    return "PASS: \(file.lastPathComponent) const, DATA_CONST, zlib Arabic, runtime concatenation, Base64 re-encode, unsafe refusal • \(result.scanNote ?? "") • \(usage.joined(separator:", "))"
 }

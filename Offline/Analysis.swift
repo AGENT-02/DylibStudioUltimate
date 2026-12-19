@@ -193,3 +193,70 @@ actor Analyzer {
         return try pretty(decoded(ds_crash_analyze_json(text,binary.path,nil)))
     }
 }
+
+extension Analyzer {
+    // Native passes share the same serialized Rizin session with the workbench.
+    func annotate(_ doc:LabelDocument) throws -> LabelDocument {
+        let list=try load(doc.url,doc.digest,1)
+        guard let handle=session else {throw EditError.unsafe}
+        var result=doc
+        let ranges=list.compactMap { fn -> (UInt64,UInt64,Discovered)? in
+            guard let a=fn.address,let size=fn.size,size>0,size<=262144,a<=UInt64.max-size else {return nil}
+            return (a,a+size,fn)
+        }.sorted {$0.0<$1.0}
+        func owner(_ pc:UInt64)->Discovered? {
+            var l=0,r=ranges.count
+            while l<r {
+                let mid=(l+r)/2
+                if ranges[mid].0<=pc {l=mid+1} else {r=mid}
+            }
+            guard l>0,pc<ranges[l-1].1 else {return nil}
+            return ranges[l-1].2
+        }
+        var queries=0,recovered=[Int:Recovery](),attempted=Set<Int>()
+        var refs=0
+        let ids=doc.labels.indices.filter { doc.labels[$0].evidence?.address != nil }
+        let priority=ids.filter { !(doc.labels[$0].evidence?.references.isEmpty ?? true) }
+        let rest=ids.filter { doc.labels[$0].evidence?.references.isEmpty==true }
+        for index in (priority+rest).prefix(256) {
+            try Task.checkCancellation()
+            guard var info=result.labels[index].evidence,let address=info.address else {continue}
+            queries+=1
+            var sources=[String]()
+            if let evidence=try? decoded(ds_session_get_xrefs_json(handle,address)),
+               let incoming=evidence["xrefs_to"] as? [[String:Any]] {
+                for xref in incoming.prefix(8) {
+                    guard let pc=(xref["from"] as? NSNumber)?.uint64Value else {continue}
+                    if !info.references.contains(pc) {info.references.append(pc)}
+                    sources.append("Rizin xref "+hx(pc))
+                    refs+=1
+                }
+            }
+            for pc in info.references.prefix(4) {
+                guard let fn=owner(pc) else {continue}
+                sources.append(fn.name+" "+fn.display)
+                if attempted.count<8,attempted.insert(fn.id).inserted {
+                    recovered[fn.id]=try? recover(doc.url,fn)
+                }
+                guard let recovery=recovered[fn.id],let c=recovery.views["C"] else {continue}
+                let text=result.labels[index].text
+                let lines=c.split(separator:"\n")
+                let line=lines.first {$0.contains("\""+text+"\"") || $0.contains(hx(address))}
+                if let line {
+                    sources.append("Ghidra: "+String(line.prefix(240)))
+                } else if info.kind=="Reconstructed",let call=info.method.split(separator:" ").first,
+                          let line=lines.first(where:{$0.contains(call.drop(while:{$0=="_"}))}) {
+                    sources.append("Ghidra call: "+String(line.prefix(240)))
+                }
+                if let ir=recovery.views["P-code"],let line=ir.split(separator:"\n").first(where:{$0.contains(hx(address))}) {
+                    sources.append("SLEIGH: "+String(line.prefix(160)))
+                }
+                break
+            }
+            info.native=sources.joined(separator:"\n")
+            result.labels[index].evidence=info
+        }
+        result.scanNote=(result.scanNote ?? "")+" • Rizin: \(refs) references / \(queries) queries • Ghidra: \(recovered.count) functions"
+        return result
+    }
+}

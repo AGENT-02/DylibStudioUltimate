@@ -169,3 +169,17 @@ int studioDeflate(const uint8_t *data,unsigned length,uint8_t *out,unsigned capa
     deflateEnd(&stream);
     return status==Z_STREAM_END ? int(stream.total_out) : -1;
 }
+
+int studioExpand(const uint8_t *src,unsigned length,uint8_t *dest,unsigned cap,unsigned *used){
+    z_stream z{};
+    if (!src || !dest || !used || cap>262144 || inflateInit2(&z,15+32)!=Z_OK) return -1;
+    z.next_in=const_cast<Bytef*>(src);
+    z.avail_in=length;
+    z.next_out=dest;
+    z.avail_out=cap;
+    int status=inflate(&z,Z_FINISH);
+    *used=static_cast<unsigned>(z.total_in);
+    int size=status==Z_STREAM_END ? int(z.total_out) : -1;
+    inflateEnd(&z);
+    return size;
+}

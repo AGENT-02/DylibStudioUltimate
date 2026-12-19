@@ -20,3 +20,7 @@ int studioDeflate(const uint8_t *,unsigned,uint8_t *,unsigned);
 #ifdef __cplusplus
 }
 #endif
+#ifdef __cplusplus
+extern "C"
+#endif
+int studioExpand(const uint8_t *,unsigned,uint8_t *,unsigned,unsigned *);

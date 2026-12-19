@@ -37,8 +37,8 @@ for sdk in ${1:-iphoneos iphonesimulator}; do
   sed -e 's/$(EXECUTABLE_NAME)/Studio/g' -e 's/$(PRODUCT_NAME)/Studio/g' -e 's/$(PRODUCT_BUNDLE_IDENTIFIER)/app.dylibstudio.ultimate/g' ios/DylibStudioUltimate/Resources/Info.plist > "$app/Info.plist"
   plutil -insert MinimumOSVersion -string 18.5 "$app/Info.plist"
   plutil -insert UIDeviceFamily -json '[1,2]' "$app/Info.plist"
-  plutil -replace CFBundleVersion -string 5 "$app/Info.plist"
-  plutil -replace CFBundleShortVersionString -string 1.2.0 "$app/Info.plist"
+  plutil -replace CFBundleVersion -string 6 "$app/Info.plist"
+  plutil -replace CFBundleShortVersionString -string 1.3.0 "$app/Info.plist"
   plutil -insert CFBundleDocumentTypes -json '[{"CFBundleTypeName":"Studio file","CFBundleTypeRole":"Viewer","LSHandlerRank":"Alternate","LSItemContentTypes":["public.data"]}]' "$app/Info.plist"
   plutil -insert CFBundleSupportedPlatforms -json "[\"$platform\"]" "$app/Info.plist"
   plutil -convert binary1 "$app/Info.plist"
@@ -69,6 +69,11 @@ for sdk in ${1:-iphoneos iphonesimulator}; do
     printf preserved > "$dir/tmp/Ordinary.framework/resource.txt"
     xcrun --sdk iphoneos clang -dynamiclib -target arm64-apple-ios18.5 -framework Foundation -include "$dir/tmp/ImageData.h" -Wl,-sectcreate,__TEXT,__images,"$dir/tmp/Icon.png" Offline/Ordinary.m -o "$dir/tmp/Ordinary.dylib"
     xcrun --sdk iphoneos clang -dynamiclib -target arm64e-apple-ios18.5 -framework Foundation -include "$dir/tmp/ImageData.h" -Wl,-sectcreate,__TEXT,__images,"$dir/tmp/Icon.png" Offline/Ordinary.m -o "$dir/tmp/Ordinary.framework/Ordinary"
+    python3 -c 'import zlib,sys;open(sys.argv[1],"wb").write(zlib.compress("خيارات إضافية".encode()))' "$dir/tmp/zlib.bin"
+    for cpu in arm64 arm64e; do
+      xcrun --sdk iphoneos clang -O2 -dynamiclib -target "$cpu-apple-ios18.5" -framework UIKit -framework Foundation -Wl,-sectcreate,__TEXT,__str,"$dir/tmp/zlib.bin" Offline/DeepFixture.S Offline/DeepFixture.m -o "$dir/tmp/Deep-$cpu.dylib"
+      xcrun otool -tvV "$dir/tmp/Deep-$cpu.dylib" | head -120 || true
+    done
     python3 - "$dir/tmp" <<'PY'
 import sys,zipfile,pathlib
 root=pathlib.Path(sys.argv[1])

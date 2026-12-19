@@ -30,8 +30,13 @@ enum LiteralIndex {
         let name:String
         let range:Range<Int>
         let address:UInt64
+        let segment:String
+        let rawName:String
+        let flags:Int
+        let indirect:Int
+        let stride:Int
     }
-    static func read(_ d:Data, media:((Range<Int>)->Void)? = nil) throws -> [LabelValue] {
+    static func read(_ d:Data, deep:DeepIndex? = nil, media:((Range<Int>)->Void)? = nil) throws -> [LabelValue] {
         let bad=EditError.unsafe
         func word(_ at:Int)->Int {
             d.withUnsafeBytes {Int(UInt32(littleEndian:$0.loadUnaligned(fromByteOffset:at,as:UInt32.self)))}
@@ -69,7 +74,10 @@ enum LiteralIndex {
                 guard length>=8,length%8==0,p+length<=end else {throw bad}
                 if cmd==0x21 || cmd==0x2c {
                     guard length>=20 else {throw bad}
-                    if word(p+16) != 0 {encrypted=true}
+                    if word(p+16) != 0 {
+                        encrypted=true
+                        deep?.encrypted(arch,offset:base+word(p+8),size:word(p+12))
+                    }
                 }
                 if cmd==0x19 {
                     guard length>=72 else {throw bad}
@@ -89,7 +97,7 @@ enum LiteralIndex {
                         let text=segment=="__TEXT" && ["__cstring","__ustring"].contains(section)
                         let cf=["__DATA","__DATA_CONST","__AUTH_CONST","__AUTH"].contains(segment) && section=="__cfstring"
                         let assets=["__TEXT","__DATA","__DATA_CONST"].contains(segment) && ["__data","__const","__images","__assets","__image"].contains(section) && word(s+64)&255==0
-                        sections.append(Section(name:allowed && (text || cf || assets) ? section : "",range:start..<start+Int(len),address:address))
+                        sections.append(Section(name:allowed && (text || cf || assets) ? section : "",range:start..<start+Int(len),address:address,segment:segment,rawName:section,flags:word(s+64),indirect:word(s+68),stride:word(s+72)))
                     }
                 }
                 p+=length
@@ -99,6 +107,9 @@ enum LiteralIndex {
             for ranges in [segments,sections.map(\.range)] {
                 let ordered=ranges.sorted {$0.lowerBound<$1.lowerBound}
                 for (a,b) in zip(ordered,ordered.dropFirst()) where a.overlaps(b) {throw bad}
+            }
+            if let deep {
+                try deep.slice(slice,arch:arch,sections:sections,base:imageBase)
             }
             for section in sections where ["__data","__const","__images","__assets","__image"].contains(section.name) {
                 media?(section.range)

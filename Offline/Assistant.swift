@@ -16,6 +16,7 @@ struct ProposedLabel {
 struct Assistant: View {
     let file:URL
     let ar:Bool
+    var initialQuery=""
     let applied:(URL)->Void
     @Environment(\.dismiss) var dismiss
     @State private var document:LabelDocument?
@@ -43,6 +44,16 @@ struct Assistant: View {
             do {try await block()} catch is CancellationError {} catch {self.error=error.localizedDescription}
         }
     }
+    func scan(_ doc:LabelDocument) {
+        run {
+            let result=try await doc.deepScan()
+            try Task.checkCancellation()
+            document=result
+        }
+    }
+    func matches(_ value:String,_ doc:LabelDocument)->[LabelValue] {
+        doc.labels.filter { $0.text.precomposedStringWithCanonicalMapping==value.precomposedStringWithCanonicalMapping }
+    }
     func ask(_ doc:LabelDocument) {
         let query=prompt
         history.append(query)
@@ -63,7 +74,10 @@ struct Assistant: View {
             }
             #endif
             guard let request=intent else {throw EditError.invalid}
-            guard let label=request.resolve(doc.labels) else {
+            let scanned=try await doc.deepScan()
+            try Task.checkCancellation()
+            document=scanned
+            guard let label=request.resolve(scanned.labels) else {
                 filter=request.original;replacement=request.replacement
                 throw EditError.ambiguous
             }
@@ -82,6 +96,15 @@ struct Assistant: View {
             }.value
             try Task.checkCancellation()
             shot=pair.0;recognized=pair.1
+            if let current=document {
+                let scanned=try await current.deepScan()
+                try Task.checkCancellation()
+                document=scanned
+                let hits=Set(pair.1.map {$0.precomposedStringWithCanonicalMapping})
+                let candidates=scanned.labels.filter {hits.contains($0.text.precomposedStringWithCanonicalMapping)}
+                if candidates.count==1 {filter=candidates[0].text}
+                history.append(l("Exact screenshot matches: ","تطابقات لقطة الشاشة: ")+String(candidates.count))
+            }
             if recognized.isEmpty {error=l("No text recognized","لم يتم التعرف على نص")}
         }
     }
@@ -98,6 +121,14 @@ struct Assistant: View {
                 }
             } else if let doc=document {
                 Section(file.lastPathComponent) {
+                    Button {scan(doc)} label:{
+                        Label(l("Deep Scan","فحص عميق"),systemImage:"magnifyingglass.circle.fill")
+                    }.disabled(busy || doc.scanNote != nil)
+                    if let note=doc.scanNote {
+                        Text(note.isEmpty ? l("Structured resource","مورد منظم") : note).font(.caption).textSelection(.enabled)
+                        Text(l("Evidence identifies candidates. Only verified storage can be edited.","النتائج المحتملة تعرض الأدلة. التعديل للتخزين المدعوم فقط.")).font(.caption)
+                    }
+
                     ForEach(history.indices,id:\.self) { i in
                         Text(history[i]).foregroundStyle(i%2==0 ? Color.primary : Color.purple)
                     }
@@ -114,7 +145,7 @@ struct Assistant: View {
                         ForEach(recognized.indices,id:\.self) { i in
                             Button(recognized[i]) {
                                 filter=recognized[i]
-                                let exact=doc.labels.filter {$0.text==filter}
+                                let exact=matches(filter,doc)
                                 if exact.count==1 {select(exact[0])} else {key="";error=EditError.ambiguous.localizedDescription}
                             }
                         }
@@ -123,10 +154,14 @@ struct Assistant: View {
 
                 Section(l("Strings","النصوص")+" (\(doc.labels.count))") {
                     TextField(l("Search strings or offsets","ابحث عن نص أو عنوان"),text:$filter).autocorrectionDisabled()
-                    ForEach(doc.labels.filter {filter.isEmpty || $0.text.localizedCaseInsensitiveContains(filter) || $0.id.localizedCaseInsensitiveContains(filter)}) { label in
+                    ForEach(doc.labels.filter {filter.isEmpty || $0.searchable.localizedCaseInsensitiveContains(filter)}) { label in
                         Button {select(label)} label:{
                             VStack(alignment:.leading) {
-                                Text(label.text)
+                                if let e=label.evidence {
+                                    Label(e.kind,systemImage:label.editable ? "pencil" : "lock").font(.caption.bold())
+                                    if let use=e.uses.first {Text(use).font(.caption2)}
+                                }
+                                Text(verbatim:String(label.text.prefix(360)))
                                 Text(label.id).font(.caption).foregroundStyle(.secondary)
                             }
                         }
@@ -153,9 +188,16 @@ struct Assistant: View {
         .onAppear {
             if document==nil {
                 run {
-                    let loaded=try await Task.detached {try LabelDocument(file)}.value
+                    filter=initialQuery
+                    let loaded=try await Task.detached {try LabelDocument(file,allowEmpty:true)}.value
                     try Task.checkCancellation()
                     document=loaded
+                    if loaded.labels.isEmpty || !initialQuery.isEmpty {
+                        let result=try await loaded.deepScan()
+                        try Task.checkCancellation()
+                        document=result
+                        if result.labels.isEmpty {error=l("No supported text was recovered.","لم يتم استرجاع نص مدعوم.")}
+                    }
                 }
             }
         }
@@ -164,7 +206,17 @@ struct Assistant: View {
     @ViewBuilder func preview(_ doc:LabelDocument,_ selected:LabelValue) -> some View {
         Section(l("Review","المراجعة")) {
             Text(selected.id).font(.caption)
-            Text(selected.text).textSelection(.enabled)
+            Text(verbatim:selected.text).textSelection(.enabled)
+            if let evidence=selected.evidence {
+                Text(verbatim:evidence.summary).font(.caption.monospaced()).textSelection(.enabled).environment(\.layoutDirection,.leftToRight)
+                if evidence.encodedSource != nil {
+                    Text(l("Base64 • replacement must have the same UTF-8 byte count.","يجب تطابق عدد بايتات UTF-8."))
+                    Text("\(replacement.utf8.count) / \(selected.text.utf8.count) B")
+                }
+            }
+            if !selected.editable {
+                Text(l("Read only. Storage boundaries or all contributing references cannot be verified.","للقراءة فقط. تعذر التحقق من حدود التخزين أو المراجع."))
+            } else {
             if let slot=selected.literal {
                 let used=slot.wide ? replacement.utf16.count*2 : replacement.utf8.count
                 Text((slot.wide ? "UTF-16LE" : slot.lengths.isEmpty ? "UTF-8" : "ASCII") + " • " + String(used) + " / " + String(slot.count) + l(" bytes"," بايت"))
@@ -204,6 +256,7 @@ struct Assistant: View {
                         if key==selected.id && replacement==value {approval=digest}
                     }
                 }.disabled(busy || replacement.isEmpty)
+            }
             }
         }
     }

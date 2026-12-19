@@ -242,6 +242,17 @@ struct Home: View {
                     if busy {ProgressView()}
                     if !status.isEmpty {Text(status).font(.callout).textSelection(.enabled)}
                 }
+                if !search.isEmpty,let r=report {
+                    NavigationLink {
+                        Assistant(file:r.url,ar:ar,initialQuery:search) {output in
+                            items.insert(output,at:0)
+                            versions=Array(versions.prefix(index+1))+[output]
+                            open(output,at:index+1)
+                        }
+                    } label: {
+                        Label(l("Deep search in ","بحث عميق في ")+r.url.lastPathComponent,systemImage:"text.magnifyingglass")
+                    }
+                }
                 if let r = report { details(r) }
                 Section(l("Local files","الملفات المحلية")) {
                     ForEach(items.filter {search.isEmpty || $0.lastPathComponent.localizedCaseInsensitiveContains(search)},id:\.self) { url in
@@ -255,7 +266,7 @@ struct Home: View {
                 }
             }
             .disabled(busy)
-            .searchable(text:$search,prompt:l("Find a file","بحث عن ملف"))
+            .searchable(text:$search,prompt:l("Files or recovered text","ملفات أو نص مسترجع"))
             .navigationTitle(l("Workspace","مساحة العمل"))
             .toolbar { Button(ar ? "English" : "العربية") {ar.toggle()} }
             .onAppear { if items.isEmpty {refresh()} }

@@ -92,19 +92,23 @@ struct LabelValue: Identifiable {
     let id:String
     let text:String
     var literal:Literal? = nil
+    var evidence:StringEvidence? = nil
+    var searchable:String { text+" "+id+" "+(evidence?.summary ?? "") }
+    var editable:Bool { evidence?.readOnly != true }
 }
 
 struct LabelDocument {
     let bytes:Data
     let url:URL
     let digest:String
-    let labels:[LabelValue]
+    var labels:[LabelValue]
+    var scanNote:String?
     private let field:MenuField?
     private let values:[String:Any]
     private let json:Bool
     private let format:PropertyListSerialization.PropertyListFormat
 
-    init(_ source:URL, data:Data? = nil) throws {
+    init(_ source:URL, data:Data? = nil, allowEmpty:Bool = false) throws {
         let input=try data ?? Data(contentsOf:source,options:.mappedIfSafe)
         guard input.count <= 128*1024*1024 else {throw CocoaError(.fileReadTooLarge)}
         bytes=input;url=source;digest=hash(input)
@@ -131,11 +135,25 @@ struct LabelDocument {
             labels=all
         }
         format=fmt == .binary ? .binary : .xml
-        guard !labels.isEmpty else {throw EditError.unsupported}
+        guard allowEmpty || !labels.isEmpty else {throw EditError.unsupported}
     }
     func preview(key:String, replacement:String) throws -> Data {
         guard let original=labels.first(where:{$0.id==key}),!replacement.isEmpty,
               replacement != original.text,!replacement.contains("\0"),replacement.utf8.count<=max(16384,original.text.utf8.count) else {throw EditError.invalid}
+        guard original.editable else {throw EditError.unsafe}
+        if let source=original.evidence?.encodedSource {
+            let plain=try LabelDocument(url,data:bytes)
+            guard let saved=plain.labels.first(where:{$0.id==source}),let slot=saved.literal,
+                  Data(base64Encoded:saved.text)==Data(original.text.utf8),
+                  original.text.utf8.count==replacement.utf8.count else {throw EditError.capacity}
+            let encoded=Data(replacement.utf8).base64EncodedString()
+            guard encoded.utf8.count==saved.text.utf8.count else {throw EditError.capacity}
+            let output=try plain.preview(key:source,replacement:encoded)
+            let checked=try LabelDocument(url,data:output)
+            guard let label=checked.labels.first(where:{$0.id==source}),label.literal?.lengths==slot.lengths,
+                  Data(base64Encoded:label.text)==Data(replacement.utf8) else {throw EditError.unsafe}
+            return output
+        }
         var result=bytes
         if let literal=original.literal {
             try literal.write(replacement,to:&result)
@@ -180,7 +198,10 @@ struct LabelDocument {
                 try fm.setAttributes([.posixPermissions:mode.intValue & 0o777],ofItemAtPath:dest.path)
             }
             let verified=try LabelDocument(dest)
-            guard verified.digest==approved,verified.labels.contains(where:{$0.id==key && $0.text==replacement}) else {throw EditError.unsafe}
+            guard verified.digest==approved else {throw EditError.unsafe}
+            if let source=labels.first(where:{$0.id==key})?.evidence?.encodedSource {
+                guard verified.labels.contains(where:{$0.id==source && Data(base64Encoded:$0.text)==Data(replacement.utf8)}) else {throw EditError.unsafe}
+            } else if !verified.labels.contains(where:{$0.id==key && $0.text==replacement}) {throw EditError.unsafe}
             return dest
         } catch {try? fm.removeItem(at:directory);throw error}
     }
